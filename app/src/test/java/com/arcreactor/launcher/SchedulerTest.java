@@ -162,4 +162,30 @@ public class SchedulerTest {
     @Test public void nextLineWhenNothingLeft() {
         assertEquals("NOTHING ELSE PLANNED TODAY", Scheduler.nextLine(new ArrayList<>(), at(MON, 11, 0)));
     }
+
+    @Test public void customWarningTimesAreUsed() {
+        List<ScheduleItem> items = Collections.singletonList(item("Leave", 11, 0, Repeat.EVERY_DAY));
+        Scheduler.Event e = Scheduler.next(items, new int[]{30, 10, 0}, new int[0], at(MON, 10, 0));
+        assertEquals(at(MON, 10, 30), e.at);
+        assertEquals(30, e.minutesBefore);
+    }
+
+    @Test public void customCheckinTimesAreUsed() {
+        Scheduler.Event e = Scheduler.next(new ArrayList<>(), Scheduler.WARN_MINUTES, new int[]{9 * 60 + 30}, at(MON, 8, 0));
+        assertEquals(at(MON, 9, 30), e.at);
+        assertEquals(Scheduler.Kind.CHECKIN, e.kind);
+    }
+
+    @Test public void warningPresetsAllEndWithAtTimeWarning() {
+        for (int[] p : Scheduler.WARN_PRESETS) assertEquals(0, p[p.length - 1]);
+        assertEquals("15 & 5 min before", Scheduler.presetLabel(new int[]{15, 5, 0}));
+        assertEquals("5 min before", Scheduler.presetLabel(new int[]{5, 0}));
+    }
+
+    @Test public void minutesListRoundTripsThroughText() {
+        assertArrayEquals(new int[]{600, 840, 1140}, Scheduler.parseMinutes("600,840,1140", new int[0]));
+        assertArrayEquals(new int[]{1}, Scheduler.parseMinutes("bad", new int[]{1}));
+        assertArrayEquals(new int[]{1}, Scheduler.parseMinutes(null, new int[]{1}));
+        assertEquals("600,840", Scheduler.joinMinutes(new int[]{600, 840}));
+    }
 }

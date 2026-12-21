@@ -4,6 +4,7 @@ import android.app.Activity;
 import android.app.AlertDialog;
 import android.os.Bundle;
 import android.text.format.DateFormat;
+import android.view.View;
 import android.widget.ArrayAdapter;
 import android.widget.EditText;
 import android.widget.LinearLayout;
@@ -24,6 +25,9 @@ public class PlanActivity extends Activity {
     private Store store;
     private List<ScheduleItem> items;
     private LinearLayout list;
+    private View banner;
+    private TextView hint;
+    private TextView warnButton;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -31,10 +35,16 @@ public class PlanActivity extends Activity {
         store = new Store(this);
         LinearLayout page = Ui.page(this);
         page.addView(Ui.title(this, "TODAY'S PLAN"));
-        TextView hint = Ui.body(this, "You'll get a gentle buzz 15 min and 5 min before each item. "
-                + "Long-press an item to delete it.", 14);
-        hint.setPadding(0, 0, 0, Ui.dp(this, 12));
+        banner = Ui.notificationBanner(this);
+        page.addView(banner);
+        hint = Ui.body(this, "", 14);
+        hint.setPadding(0, 0, 0, Ui.dp(this, 10));
         page.addView(hint);
+        warnButton = Ui.button(this, "");
+        warnButton.setOnClickListener(v -> showWarnPicker());
+        LinearLayout.LayoutParams wl = Ui.wide();
+        wl.bottomMargin = Ui.dp(this, 14);
+        page.addView(warnButton, wl);
 
         ScrollView scroll = new ScrollView(this);
         list = new LinearLayout(this);
@@ -52,7 +62,37 @@ public class PlanActivity extends Activity {
     protected void onResume() {
         super.onResume();
         items = store.loadSchedule();
+        Ui.refreshBanner(this, banner);
+        showWarnChoice();
         render();
+    }
+
+    private void showWarnChoice() {
+        String label = Scheduler.presetLabel(store.warnMinutes());
+        hint.setText("You'll get a gentle buzz " + label + " each item, and at its time. "
+                + "Long-press an item to delete it.");
+        warnButton.setText("WARNINGS: " + label.toUpperCase(java.util.Locale.ROOT));
+    }
+
+    private void showWarnPicker() {
+        int[][] presets = Scheduler.WARN_PRESETS;
+        String[] names = new String[presets.length];
+        int checked = -1;
+        int[] current = store.warnMinutes();
+        for (int i = 0; i < presets.length; i++) {
+            names[i] = Scheduler.presetLabel(presets[i]);
+            if (java.util.Arrays.equals(presets[i], current)) checked = i;
+        }
+        new AlertDialog.Builder(this, DIALOG_THEME)
+                .setTitle("When should warnings come?")
+                .setSingleChoiceItems(names, checked, (d, which) -> {
+                    store.setWarnMinutes(presets[which]);
+                    Alarms.reschedule(this);
+                    showWarnChoice();
+                    d.dismiss();
+                })
+                .setNegativeButton("Cancel", null)
+                .show();
     }
 
     private void render() {

@@ -14,6 +14,8 @@ public final class Scheduler {
     public static final int[] WARN_MINUTES = {15, 5, 0};
     /** Energy check-ins at 10:00, 14:00 and 19:00. */
     public static final int[] CHECKIN_MINUTES = {600, 840, 1140};
+    /** Warning choices offered on the Plan screen. Each ends with 0: a buzz at the time itself. */
+    public static final int[][] WARN_PRESETS = {{30, 10, 0}, {15, 5, 0}, {10, 2, 0}, {5, 0}};
 
     public static final class Event {
         public final LocalDateTime at;
@@ -33,6 +35,11 @@ public final class Scheduler {
 
     /** The earliest event strictly after {@code now}, looking up to 8 days ahead; null if none. */
     public static Event next(List<ScheduleItem> items, boolean checkins, LocalDateTime now) {
+        return next(items, WARN_MINUTES, checkins ? CHECKIN_MINUTES : new int[0], now);
+    }
+
+    /** Same, with the user's own warning and check-in times (empty check-ins = off). */
+    public static Event next(List<ScheduleItem> items, int[] warnMinutes, int[] checkinMinutes, LocalDateTime now) {
         Event best = null;
         LocalDate today = now.toLocalDate();
         for (int d = 0; d <= 8; d++) {
@@ -40,19 +47,17 @@ public final class Scheduler {
             for (ScheduleItem item : items) {
                 if (!item.occursOn(day)) continue;
                 LocalDateTime itemTime = day.atStartOfDay().plusMinutes(item.minuteOfDay);
-                for (int before : WARN_MINUTES) {
+                for (int before : warnMinutes) {
                     LocalDateTime t = itemTime.minusMinutes(before);
                     if (t.isAfter(now) && (best == null || t.isBefore(best.at))) {
                         best = new Event(t, Kind.WARNING, item, before);
                     }
                 }
             }
-            if (checkins) {
-                for (int m : CHECKIN_MINUTES) {
-                    LocalDateTime t = day.atStartOfDay().plusMinutes(m);
-                    if (t.isAfter(now) && (best == null || t.isBefore(best.at))) {
-                        best = new Event(t, Kind.CHECKIN, null, 0);
-                    }
+            for (int m : checkinMinutes) {
+                LocalDateTime t = day.atStartOfDay().plusMinutes(m);
+                if (t.isAfter(now) && (best == null || t.isBefore(best.at))) {
+                    best = new Event(t, Kind.CHECKIN, null, 0);
                 }
             }
             if (best != null && best.at.toLocalDate().isBefore(day)) break;
@@ -87,5 +92,38 @@ public final class Scheduler {
                 : mins % 60 == 0 ? "IN " + mins / 60 + " H"
                 : "IN " + mins / 60 + " H " + mins % 60 + " MIN";
         return "NEXT " + next.timeText() + " " + next.label.toUpperCase(java.util.Locale.ROOT) + " \u00b7 " + when;
+    }
+
+    /** "15 & 5 min before" for {15, 5, 0}; "5 min before" for {5, 0}. */
+    public static String presetLabel(int[] preset) {
+        StringBuilder b = new StringBuilder();
+        for (int m : preset) {
+            if (m == 0) continue;
+            if (b.length() > 0) b.append(" & ");
+            b.append(m);
+        }
+        return b + " min before";
+    }
+
+    /** Reads "600,840,1140"; anything unreadable gives {@code fallback}. */
+    public static int[] parseMinutes(String text, int[] fallback) {
+        if (text == null || text.isEmpty()) return fallback;
+        try {
+            String[] parts = text.split(",");
+            int[] out = new int[parts.length];
+            for (int i = 0; i < parts.length; i++) out[i] = Integer.parseInt(parts[i].trim());
+            return out;
+        } catch (NumberFormatException e) {
+            return fallback;
+        }
+    }
+
+    public static String joinMinutes(int[] minutes) {
+        StringBuilder b = new StringBuilder();
+        for (int m : minutes) {
+            if (b.length() > 0) b.append(',');
+            b.append(m);
+        }
+        return b.toString();
     }
 }

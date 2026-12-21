@@ -71,6 +71,26 @@ public final class Store {
 
     public void setCheckins(boolean on) { prefs.edit().putBoolean("checkins", on).apply(); }
 
+    /** How long before each item the warnings come, e.g. {15, 5, 0}. */
+    public int[] warnMinutes() {
+        return Scheduler.parseMinutes(prefs.getString("warn", null), Scheduler.WARN_MINUTES.clone());
+    }
+
+    public void setWarnMinutes(int[] minutes) {
+        prefs.edit().putString("warn", Scheduler.joinMinutes(minutes)).apply();
+    }
+
+    /** Check-in times as minutes after midnight, earliest first. */
+    public int[] checkinMinutes() {
+        return Scheduler.parseMinutes(prefs.getString("checkinTimes", null), Scheduler.CHECKIN_MINUTES.clone());
+    }
+
+    public void setCheckinMinutes(int[] minutes) {
+        int[] sorted = minutes.clone();
+        java.util.Arrays.sort(sorted);
+        prefs.edit().putString("checkinTimes", Scheduler.joinMinutes(sorted)).apply();
+    }
+
     public boolean askedForNotifications() { return prefs.getBoolean("askedNotif", false); }
 
     public void setAskedForNotifications() { prefs.edit().putBoolean("askedNotif", true).apply(); }

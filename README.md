@@ -23,11 +23,11 @@ Four buttons along the bottom of the home screen give you tools for hard moments
 
 - **CALM**: dims the screen and shows a glowing circle to breathe with (in 4, hold 4, out 6). **Ground me** walks you through 5-4-3-2-1 grounding, one step at a time. You can also add a **Calm** tile to Quick Settings (swipe down twice, tap the pencil, drag in *Calm*) to open it from any app.
 - **PLAN**: your day, item by item. Tap **+ Add to plan** to choose a time, a name and when it repeats (today only, every day, weekdays or weekends). Long-press an item to delete it. The home screen always shows the next one, for example `NEXT 11:00 LEAVE · IN 25 MIN`.
-- **Warnings arrive by themselves**: a gentle buzz 15 minutes before, 5 minutes before and at the time. They keep working after a restart.
+- **Warnings arrive by themselves**: a gentle buzz 15 minutes before, 5 minutes before and at the time. They keep working after a restart. Tap **Warnings** on the Plan screen to choose 30 & 10, 15 & 5, 10 & 2, or 5 minutes before.
 - **SCRIPTS**: ready-made phrases to read out, show to someone in big text, or have the phone **speak**. Tap **+ New card** to add your own. Long-press a card to edit or delete it.
-- **ENERGY**: tap 1 (drained) to 5 (full). The bars show your last 7 days. The app asks at 10:00, 14:00 and 19:00; you can turn that off on the same screen.
+- **ENERGY**: tap 1 (drained) to 5 (full). The bars show your last 7 days. The app asks at 10:00, 14:00 and 19:00. Tap a time to change it, or turn the reminders off with the switch.
 
-The first time you open the app, allow notifications so the warnings can reach you.
+The first time you open the app, allow notifications so the warnings can reach you. If they're off, the Plan and Energy screens show a notice with a button to turn them on.
 
 | Home | Calm | Plan | Scripts | Energy |
 |---|---|---|---|---|

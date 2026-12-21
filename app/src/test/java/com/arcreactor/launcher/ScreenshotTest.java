@@ -82,4 +82,11 @@ public class ScreenshotTest {
     @Test public void energy() throws Exception {
         assertTrue(shoot(Robolectric.setupActivity(EnergyActivity.class), "5-energy").length() > 0);
     }
+
+    @Test public void planWithNotificationsOff() throws Exception {
+        android.app.NotificationManager nm = RuntimeEnvironment.getApplication()
+                .getSystemService(android.app.NotificationManager.class);
+        org.robolectric.Shadows.shadowOf(nm).setNotificationsEnabled(false);
+        assertTrue(shoot(Robolectric.setupActivity(PlanActivity.class), "6-plan-notifications-off").length() > 0);
+    }
 }

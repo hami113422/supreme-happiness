@@ -24,12 +24,16 @@ public class EnergyActivity extends Activity {
 
     private Store store;
     private WeekView week;
+    private View banner;
+    private LinearLayout times;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
         store = new Store(this);
         LinearLayout page = Ui.page(this);
+        banner = Ui.notificationBanner(this);
+        page.addView(banner);
         page.addView(Ui.title(this, "HOW'S YOUR ENERGY?"));
 
         LinearLayout row = new LinearLayout(this);
@@ -59,7 +63,7 @@ public class EnergyActivity extends Activity {
         page.addView(Ui.gap(this, 24));
 
         Switch reminders = new Switch(this);
-        reminders.setText("Check-in reminders at 10:00, 14:00 and 19:00");
+        reminders.setText("Remind me to check in");
         reminders.setTextColor(Ui.TEXT);
         reminders.setTextSize(16);
         reminders.setChecked(store.checkinsOn());
@@ -68,8 +72,46 @@ public class EnergyActivity extends Activity {
             Alarms.reschedule(this);
         });
         page.addView(reminders, Ui.wide());
+
+        TextView timesHint = Ui.body(this, "Tap a time to change it.", 14);
+        timesHint.setPadding(0, Ui.dp(this, 10), 0, Ui.dp(this, 8));
+        page.addView(timesHint);
+        times = new LinearLayout(this);
+        page.addView(times, Ui.wide());
+        renderTimes();
         setContentView(page);
         refresh();
+    }
+
+    @Override
+    protected void onResume() {
+        super.onResume();
+        Ui.refreshBanner(this, banner);
+    }
+
+    private void renderTimes() {
+        times.removeAllViews();
+        int[] minutes = store.checkinMinutes();
+        for (int i = 0; i < minutes.length; i++) {
+            final int index = i;
+            TextView b = Ui.button(this, Ui.clock(minutes[i]));
+            b.setTextSize(18);
+            b.setOnClickListener(v -> editTime(index));
+            LinearLayout.LayoutParams lp = Ui.weighted(1);
+            if (i < minutes.length - 1) lp.setMarginEnd(Ui.dp(this, 8));
+            times.addView(b, lp);
+        }
+    }
+
+    private void editTime(int index) {
+        int[] minutes = store.checkinMinutes();
+        new android.app.TimePickerDialog(this, android.R.style.Theme_DeviceDefault_Dialog_Alert, (v, h, m) -> {
+            minutes[index] = h * 60 + m;
+            store.setCheckinMinutes(minutes);
+            Alarms.reschedule(this);
+            renderTimes();
+        }, minutes[index] / 60, minutes[index] % 60,
+                android.text.format.DateFormat.is24HourFormat(this)).show();
     }
 
     private void save(int level) {

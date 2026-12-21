@@ -94,4 +94,41 @@ final class Ui {
         v.setLayoutParams(new LinearLayout.LayoutParams(1, dp(c, dpHeight)));
         return v;
     }
+
+    /**
+     * A notice shown while notifications are off, with a button to Android's setting for them.
+     * Hidden (GONE) while notifications are on. Call {@link #refreshBanner} from onResume.
+     */
+    static LinearLayout notificationBanner(Activity a) {
+        LinearLayout box = new LinearLayout(a);
+        box.setOrientation(LinearLayout.VERTICAL);
+        box.setPadding(dp(a, 14), dp(a, 12), dp(a, 14), dp(a, 12));
+        GradientDrawable bg = outline(a, 0);
+        bg.setStroke(dp(a, 2), Color.rgb(255, 196, 92));
+        bg.setColor(Color.argb(40, 255, 196, 92));
+        box.setBackground(bg);
+        TextView msg = body(a, "Notifications are off, so your warnings and check-ins can't reach you.", 16);
+        msg.setTextColor(Color.rgb(255, 225, 170));
+        box.addView(msg);
+        TextView fix = button(a, "TURN ON NOTIFICATIONS");
+        fix.setOnClickListener(v -> a.startActivity(
+                new android.content.Intent(android.provider.Settings.ACTION_APP_NOTIFICATION_SETTINGS)
+                        .putExtra(android.provider.Settings.EXTRA_APP_PACKAGE, a.getPackageName())));
+        LinearLayout.LayoutParams lp = wide();
+        lp.topMargin = dp(a, 10);
+        box.addView(fix, lp);
+        LinearLayout.LayoutParams outer = wide();
+        outer.bottomMargin = dp(a, 14);
+        box.setLayoutParams(outer);
+        return box;
+    }
+
+    static void refreshBanner(Activity a, View banner) {
+        boolean on = a.getSystemService(android.app.NotificationManager.class).areNotificationsEnabled();
+        banner.setVisibility(on ? View.GONE : View.VISIBLE);
+    }
+
+    static String clock(int minuteOfDay) {
+        return String.format(java.util.Locale.ROOT, "%02d:%02d", minuteOfDay / 60, minuteOfDay % 60);
+    }
 }

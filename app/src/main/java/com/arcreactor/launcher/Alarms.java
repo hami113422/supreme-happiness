@@ -21,7 +21,8 @@ public final class Alarms {
 
     public static void reschedule(Context context) {
         Store store = new Store(context);
-        Scheduler.Event next = Scheduler.next(store.loadSchedule(), store.checkinsOn(), LocalDateTime.now());
+        Scheduler.Event next = Scheduler.next(store.loadSchedule(), store.warnMinutes(),
+                store.checkinsOn() ? store.checkinMinutes() : new int[0], LocalDateTime.now());
 
         Intent intent = new Intent(context, AlarmReceiver.class).setAction(ACTION_FIRE);
         AlarmManager am = context.getSystemService(AlarmManager.class);
