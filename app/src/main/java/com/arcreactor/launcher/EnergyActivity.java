@@ -1,0 +1,130 @@
+package com.arcreactor.launcher;
+
+import android.app.Activity;
+import android.content.Context;
+import android.graphics.Canvas;
+import android.graphics.Paint;
+import android.graphics.Typeface;
+import android.os.Bundle;
+import android.view.Gravity;
+import android.view.View;
+import android.widget.LinearLayout;
+import android.widget.Switch;
+import android.widget.TextView;
+import android.widget.Toast;
+
+import java.time.LocalDate;
+import java.time.LocalDateTime;
+import java.time.format.TextStyle;
+import java.util.List;
+import java.util.Locale;
+
+/** Tap 1 (drained) to 5 (full). Shows the last 7 days as bars. */
+public class EnergyActivity extends Activity {
+
+    private Store store;
+    private WeekView week;
+
+    @Override
+    protected void onCreate(Bundle savedInstanceState) {
+        super.onCreate(savedInstanceState);
+        store = new Store(this);
+        LinearLayout page = Ui.page(this);
+        page.addView(Ui.title(this, "HOW'S YOUR ENERGY?"));
+
+        LinearLayout row = new LinearLayout(this);
+        for (int level = 1; level <= 5; level++) {
+            final int l = level;
+            TextView b = Ui.button(this, String.valueOf(level));
+            b.setTextSize(26);
+            b.setOnClickListener(v -> save(l));
+            LinearLayout.LayoutParams lp = Ui.weighted(1);
+            if (level < 5) lp.setMarginEnd(Ui.dp(this, 8));
+            row.addView(b, lp);
+        }
+        page.addView(row, Ui.wide());
+
+        LinearLayout labels = new LinearLayout(this);
+        TextView drained = Ui.body(this, "1 = drained", 14);
+        TextView full = Ui.body(this, "5 = full", 14);
+        full.setGravity(Gravity.END);
+        labels.addView(drained, Ui.weighted(1));
+        labels.addView(full, Ui.weighted(1));
+        labels.setPadding(0, Ui.dp(this, 6), 0, Ui.dp(this, 28));
+        page.addView(labels, Ui.wide());
+
+        page.addView(Ui.title(this, "LAST 7 DAYS"));
+        week = new WeekView(this);
+        page.addView(week, new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, Ui.dp(this, 200)));
+        page.addView(Ui.gap(this, 24));
+
+        Switch reminders = new Switch(this);
+        reminders.setText("Check-in reminders at 10:00, 14:00 and 19:00");
+        reminders.setTextColor(Ui.TEXT);
+        reminders.setTextSize(16);
+        reminders.setChecked(store.checkinsOn());
+        reminders.setOnCheckedChangeListener((v, on) -> {
+            store.setCheckins(on);
+            Alarms.reschedule(this);
+        });
+        page.addView(reminders, Ui.wide());
+        setContentView(page);
+        refresh();
+    }
+
+    private void save(int level) {
+        List<EnergyLog.Entry> log = store.loadEnergy();
+        log.add(new EnergyLog.Entry(LocalDateTime.now().withNano(0), level));
+        store.saveEnergy(log);
+        Toast.makeText(this, "Saved. Thank you.", Toast.LENGTH_SHORT).show();
+        refresh();
+    }
+
+    private void refresh() {
+        week.setData(EnergyLog.weekAverages(store.loadEnergy(), LocalDate.now()), LocalDate.now());
+    }
+
+    /** Seven bars, oldest on the left, today on the right. Empty days show a faint stub. */
+    static final class WeekView extends View {
+        private final Paint bar = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final Paint label = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private double[] avg = new double[7];
+        private LocalDate today = LocalDate.now();
+
+        WeekView(Context c) {
+            super(c);
+            label.setColor(Ui.TEXT);
+            label.setTextAlign(Paint.Align.CENTER);
+            label.setTypeface(Typeface.MONOSPACE);
+            label.setTextSize(Ui.dp(c, 12));
+        }
+
+        void setData(double[] avg, LocalDate today) {
+            this.avg = avg;
+            this.today = today;
+            invalidate();
+        }
+
+        @Override
+        protected void onDraw(Canvas c) {
+            float w = getWidth() / 7f;
+            float labelH = label.getTextSize() * 2.2f;
+            float maxH = getHeight() - labelH * 2;
+            for (int i = 0; i < 7; i++) {
+                float cx = w * i + w / 2f;
+                float bottom = getHeight() - labelH;
+                LocalDate d = today.minusDays(6 - i);
+                c.drawText(d.getDayOfWeek().getDisplayName(TextStyle.SHORT, Locale.getDefault()),
+                        cx, getHeight() - label.getTextSize() * 0.5f, label);
+                boolean empty = Double.isNaN(avg[i]);
+                float h = empty ? Ui.dp(getContext(), 3) : (float) (maxH * avg[i] / 5.0);
+                bar.setColor(empty ? Ui.CYAN_DIM : Ui.CYAN);
+                bar.setAlpha(empty ? 60 : 230);
+                c.drawRoundRect(cx - w * 0.3f, bottom - h, cx + w * 0.3f, bottom, 8, 8, bar);
+                if (!empty) {
+                    c.drawText(String.format(Locale.ROOT, "%.1f", avg[i]), cx, bottom - h - label.getTextSize() * 0.5f, label);
+                }
+            }
+        }
+    }
+}
