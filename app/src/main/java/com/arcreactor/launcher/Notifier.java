@@ -50,7 +50,6 @@ public final class Notifier {
                 .setContentText(text)
                 .setContentIntent(open)
                 .setAutoCancel(true)
-                .setOnlyAlertOnce(true)
                 .build();
         try {
             nm.notify(id, n);
