@@ -143,4 +143,23 @@ public class SchedulerTest {
         assertEquals("A", Scheduler.nextItemToday(items, at(MON, 9, 0)).label);
         assertNull(Scheduler.nextItemToday(items, at(MON, 15, 0)));
     }
+
+    @Test public void nextLineShowsMinutesUntilNextItem() {
+        List<ScheduleItem> items = Collections.singletonList(item("Leave", 11, 0, Repeat.EVERY_DAY));
+        assertEquals("NEXT 11:00 LEAVE \u00b7 IN 25 MIN", Scheduler.nextLine(items, at(MON, 10, 35)));
+    }
+
+    @Test public void nextLineShowsHoursAndMinutes() {
+        List<ScheduleItem> items = Collections.singletonList(item("Leave", 11, 0, Repeat.EVERY_DAY));
+        assertEquals("NEXT 11:00 LEAVE \u00b7 IN 1 H 5 MIN", Scheduler.nextLine(items, at(MON, 9, 55)));
+    }
+
+    @Test public void nextLineSaysNowAtTheItemsMinute() {
+        List<ScheduleItem> items = Collections.singletonList(item("Leave", 11, 0, Repeat.EVERY_DAY));
+        assertEquals("NEXT 11:00 LEAVE \u00b7 NOW", Scheduler.nextLine(items, at(MON, 11, 0)));
+    }
+
+    @Test public void nextLineWhenNothingLeft() {
+        assertEquals("NOTHING ELSE PLANNED TODAY", Scheduler.nextLine(new ArrayList<>(), at(MON, 11, 0)));
+    }
 }

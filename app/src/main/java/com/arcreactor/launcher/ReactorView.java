@@ -39,6 +39,8 @@ public class ReactorView extends View {
     private int battery = -1;
     private boolean charging;
     private String status = "SYSTEMS ONLINE";
+    private String next = "";
+    private int bottomReserve;
 
     public ReactorView(Context context) { this(context, null); }
 
@@ -85,6 +87,18 @@ public class ReactorView extends View {
 
     public void setStatus(String status) {
         this.status = status;
+        invalidate();
+    }
+
+    /** The schedule line shown under the status line. */
+    public void setNext(String next) {
+        this.next = next;
+        invalidate();
+    }
+
+    /** Pixels at the bottom covered by the Calm & Plan buttons. */
+    public void setBottomReserve(int px) {
+        bottomReserve = px;
         invalidate();
     }
 
@@ -246,9 +260,17 @@ public class ReactorView extends View {
         boolean blink = ((int) (t * 1.5f)) % 2 == 0;
         smallText.setAlpha(blink ? 255 : 140);
         c.drawText(status, cx, y + w * 0.06f, smallText);
+        if (!next.isEmpty()) {
+            smallText.setAlpha(255);
+            float size = w * 0.036f;
+            smallText.setTextSize(size);
+            float fit = smallText.measureText(next);
+            if (fit > w * 0.92f) smallText.setTextSize(size * w * 0.92f / fit);
+            c.drawText(next, cx, y + w * 0.13f, smallText);
+        }
         smallText.setAlpha(150);
         smallText.setTextSize(w * 0.03f);
-        c.drawText("TAP CORE OR SWIPE UP FOR APPS", cx, h - w * 0.08f, smallText);
+        c.drawText("TAP CORE OR SWIPE UP FOR APPS", cx, h - bottomReserve - w * 0.04f, smallText);
         smallText.setAlpha(255);
     }
 }

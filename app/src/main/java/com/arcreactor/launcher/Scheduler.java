@@ -76,4 +76,16 @@ public final class Scheduler {
         }
         return null;
     }
+
+    /** The home screen's "NEXT" line, e.g. "NEXT 11:00 LEAVE · IN 25 MIN". */
+    public static String nextLine(List<ScheduleItem> items, LocalDateTime now) {
+        ScheduleItem next = nextItemToday(items, now);
+        if (next == null) return "NOTHING ELSE PLANNED TODAY";
+        int mins = next.minuteOfDay - (now.getHour() * 60 + now.getMinute());
+        String when = mins == 0 ? "NOW"
+                : mins < 60 ? "IN " + mins + " MIN"
+                : mins % 60 == 0 ? "IN " + mins / 60 + " H"
+                : "IN " + mins / 60 + " H " + mins % 60 + " MIN";
+        return "NEXT " + next.timeText() + " " + next.label.toUpperCase(java.util.Locale.ROOT) + " \u00b7 " + when;
+    }
 }
