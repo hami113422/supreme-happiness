@@ -1,0 +1,16 @@
+#!/data/data/com.termux/files/usr/bin/sh
+# jarvisctl status|events|tick|stop|start|restart|logs|config
+H=$HOME/.jarvis-root
+case "$1" in
+  status)  PYTHONPATH=$HOME/jarvis-root python -c 'import json;from jarvis_root import caps;print(json.dumps(caps.system_status(),indent=1))'
+           su -c "kill -0 \$(cat $H/supervisor.pid) 2>/dev/null" && echo "sentinel: RUNNING" || echo "sentinel: DOWN";
+           [ -f $H/DISABLED ] && echo "(paused via DISABLED flag)";;
+  events)  tail -n ${2:-30} $H/events.jsonl;;
+  tick)    su -c "cd $HOME/jarvis-root && JARVIS_ROOT_HOME=$H LD_LIBRARY_PATH=$PREFIX/lib $PREFIX/bin/python -m jarvis_root.sentinel once";;
+  stop)    touch $H/DISABLED; su -c "pkill -f jarvis_root.sentinel"; echo paused;;
+  start)   rm -f $H/DISABLED; su -c "kill -0 \$(cat $H/supervisor.pid) 2>/dev/null || nohup /data/adb/service.d/99-jarvis-root.sh >/dev/null 2>&1 &"; echo started;;
+  restart) su -c "pkill -f jarvis_root.sentinel"; echo "restarting (supervisor relaunches it)";;
+  logs)    tail -n ${2:-50} $H/sentinel.log;;
+  config)  ${EDITOR:-nano} $H/config.json;;
+  *) echo "usage: jarvisctl status|events [n]|tick|stop|start|restart|logs [n]|config";;
+esac
