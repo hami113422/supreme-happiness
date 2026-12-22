@@ -44,4 +44,4 @@ echo "sdk.dir=/path/to/android-sdk" > local.properties
 
 Run the tests (including the screenshot renders in `app/build/screens`) with `./gradlew :app:testDebugUnitTest`.
 
-The APK is written to `app/build/outputs/apk/release/app-release.apk`. It needs Android 8.0 or newer.
+The APK is written to `app/build/outputs/apk/release/app-release.apk`. It needs Android 11 or newer.

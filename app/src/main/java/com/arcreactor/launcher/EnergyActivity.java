@@ -80,13 +80,13 @@ public class EnergyActivity extends Activity {
         page.addView(times, Ui.wide());
         renderTimes();
         setContentView(page);
-        refresh();
     }
 
     @Override
     protected void onResume() {
         super.onResume();
         Ui.refreshBanner(this, banner);
+        refresh(); // the day may have changed since the screen was last open
     }
 
     private void renderTimes() {

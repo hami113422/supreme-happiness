@@ -65,6 +65,39 @@ public final class Scheduler {
         return best;
     }
 
+    /**
+     * Everything that falls after {@code after}, up to and including {@code upTo}, in time order.
+     * Things that land on the same minute are all returned. An item with several warnings in the
+     * window appears once, with its latest one, and check-ins appear at most once.
+     */
+    public static List<Event> due(List<ScheduleItem> items, int[] warnMinutes, int[] checkinMinutes,
+                                  LocalDateTime after, LocalDateTime upTo) {
+        List<Event> out = new ArrayList<>();
+        LocalDate last = upTo.toLocalDate().plusDays(1); // early warnings can belong to tomorrow's items
+        for (LocalDate day = after.toLocalDate(); !day.isAfter(last); day = day.plusDays(1)) {
+            for (ScheduleItem item : items) {
+                if (!item.occursOn(day)) continue;
+                Event latest = null;
+                for (int before : warnMinutes) {
+                    LocalDateTime t = day.atStartOfDay().plusMinutes(item.minuteOfDay - before);
+                    if (t.isAfter(after) && !t.isAfter(upTo) && (latest == null || t.isAfter(latest.at))) {
+                        latest = new Event(t, Kind.WARNING, item, before);
+                    }
+                }
+                if (latest != null) out.add(latest);
+            }
+            for (int m : checkinMinutes) {
+                LocalDateTime t = day.atStartOfDay().plusMinutes(m);
+                if (t.isAfter(after) && !t.isAfter(upTo)) {
+                    out.removeIf(e -> e.kind == Kind.CHECKIN);
+                    out.add(new Event(t, Kind.CHECKIN, null, 0));
+                }
+            }
+        }
+        out.sort((a, b) -> a.at.compareTo(b.at));
+        return out;
+    }
+
     /** Items that happen on {@code day}, sorted by time. */
     public static List<ScheduleItem> forDay(List<ScheduleItem> items, LocalDate day) {
         List<ScheduleItem> out = new ArrayList<>();

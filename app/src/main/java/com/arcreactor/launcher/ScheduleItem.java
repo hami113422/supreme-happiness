@@ -8,6 +8,7 @@ import java.time.DayOfWeek;
 import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Objects;
 
 /** One thing in the user's day: a time, a label and when it repeats. */
 public final class ScheduleItem {
@@ -41,6 +42,16 @@ public final class ScheduleItem {
             default: return true;
         }
     }
+
+    /** Same contents. Lists are reloaded from storage, so the same item is often a new object. */
+    @Override public boolean equals(Object other) {
+        if (!(other instanceof ScheduleItem)) return false;
+        ScheduleItem o = (ScheduleItem) other;
+        return minuteOfDay == o.minuteOfDay && repeat == o.repeat && label.equals(o.label)
+                && Objects.equals(onlyOn, o.onlyOn);
+    }
+
+    @Override public int hashCode() { return Objects.hash(label, minuteOfDay, repeat, onlyOn); }
 
     public String timeText() {
         return String.format(java.util.Locale.ROOT, "%02d:%02d", minuteOfDay / 60, minuteOfDay % 60);

@@ -7,6 +7,8 @@ import android.app.PendingIntent;
 import android.content.Context;
 import android.content.Intent;
 
+import java.util.List;
+
 /** Gentle notifications: default importance, one short buzz, never repeated. */
 public final class Notifier {
 
@@ -24,6 +26,21 @@ public final class Notifier {
     public static void warning(Context context, String label, int minutesBefore) {
         post(context, PLAN, "Schedule warnings", ID_PLAN, warningText(label, minutesBefore),
                 "Coming up in your plan", PlanActivity.class);
+    }
+
+    /** One notification for everything due now, so nothing hides anything else. */
+    static void warnings(Context context, List<Scheduler.Event> due) {
+        if (due.size() == 1) {
+            warning(context, due.get(0).item.label, due.get(0).minutesBefore);
+            return;
+        }
+        StringBuilder lines = new StringBuilder();
+        for (Scheduler.Event e : due) {
+            if (lines.length() > 0) lines.append('\n');
+            lines.append(warningText(e.item.label, e.minutesBefore));
+        }
+        post(context, PLAN, "Schedule warnings", ID_PLAN, due.size() + " things in your plan",
+                lines.toString(), PlanActivity.class);
     }
 
     public static void checkin(Context context) {
@@ -48,6 +65,7 @@ public final class Notifier {
                 .setSmallIcon(R.drawable.ic_reactor_fg)
                 .setContentTitle(title)
                 .setContentText(text)
+                .setStyle(new Notification.BigTextStyle().bigText(text))
                 .setContentIntent(open)
                 .setAutoCancel(true)
                 .build();

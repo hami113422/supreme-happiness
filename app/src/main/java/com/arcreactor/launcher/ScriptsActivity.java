@@ -9,6 +9,7 @@ import android.widget.EditText;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
 import android.widget.TextView;
+import android.widget.Toast;
 
 import java.util.List;
 import java.util.Locale;
@@ -81,6 +82,8 @@ public class ScriptsActivity extends Activity {
         TextView speak = Ui.button(this, "SPEAK");
         speak.setOnClickListener(v -> {
             if (ttsReady) tts.speak(text, TextToSpeech.QUEUE_FLUSH, null, "script");
+            else Toast.makeText(this, "This phone's voice isn't available. Check text-to-speech in Settings.",
+                    Toast.LENGTH_LONG).show();
         });
         TextView back = Ui.button(this, "BACK");
         back.setOnClickListener(v -> showList());

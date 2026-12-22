@@ -182,6 +182,47 @@ public class SchedulerTest {
         assertEquals("5 min before", Scheduler.presetLabel(new int[]{5, 0}));
     }
 
+    @Test public void twoItemsAtTheSameTimeAreBothDue() {
+        List<ScheduleItem> items = Arrays.asList(item("Meds", 11, 0, Repeat.EVERY_DAY),
+                item("Leave", 11, 0, Repeat.EVERY_DAY));
+        List<Scheduler.Event> due = Scheduler.due(items, Scheduler.WARN_MINUTES, new int[0],
+                at(MON, 10, 45).minusNanos(1), at(MON, 10, 45));
+        assertEquals(2, due.size());
+        assertEquals("Meds", due.get(0).item.label);
+        assertEquals("Leave", due.get(1).item.label);
+    }
+
+    @Test public void checkinAndWarningInTheSameMinuteAreBothDue() {
+        List<ScheduleItem> items = Collections.singletonList(item("Call", 10, 15, Repeat.EVERY_DAY));
+        List<Scheduler.Event> due = Scheduler.due(items, Scheduler.WARN_MINUTES, Scheduler.CHECKIN_MINUTES,
+                at(MON, 10, 0).minusNanos(1), at(MON, 10, 0).plusSeconds(2));
+        assertEquals(2, due.size());
+        assertEquals(15, due.get(0).minutesBefore);
+        assertEquals(Scheduler.Kind.CHECKIN, due.get(1).kind);
+    }
+
+    @Test public void lateAlarmGivesOnlyTheLatestWarningPerItem() {
+        List<ScheduleItem> items = Collections.singletonList(item("Leave", 11, 0, Repeat.EVERY_DAY));
+        List<Scheduler.Event> due = Scheduler.due(items, Scheduler.WARN_MINUTES, new int[0],
+                at(MON, 10, 45).minusNanos(1), at(MON, 10, 56));
+        assertEquals(1, due.size());
+        assertEquals(5, due.get(0).minutesBefore);
+    }
+
+    @Test public void warningBeforeMidnightForTomorrowsItemIsDue() {
+        List<ScheduleItem> items = Collections.singletonList(item("Meds", 0, 10, Repeat.EVERY_DAY));
+        List<Scheduler.Event> due = Scheduler.due(items, Scheduler.WARN_MINUTES, new int[0],
+                at(MON, 23, 55).minusNanos(1), at(MON, 23, 55));
+        assertEquals(1, due.size());
+        assertEquals(15, due.get(0).minutesBefore);
+    }
+
+    @Test public void sameItemReadBackFromStorageIsEqual() {
+        ScheduleItem i = item("Dentist", 9, 30, Repeat.TODAY_ONLY);
+        List<ScheduleItem> loaded = ScheduleItem.listFromJson(ScheduleItem.listToJson(Collections.singletonList(i)));
+        assertTrue(loaded.remove(i));
+    }
+
     @Test public void minutesListRoundTripsThroughText() {
         assertArrayEquals(new int[]{600, 840, 1140}, Scheduler.parseMinutes("600,840,1140", new int[0]));
         assertArrayEquals(new int[]{1}, Scheduler.parseMinutes("bad", new int[]{1}));
