@@ -127,6 +127,30 @@ class Unregister(Base):
         self.assertEqual(self.roundtrip(t), tomllib.loads(t))
         self.assertFalse((self.d / R.OWN_FILE).exists())
 
+    def test_section_we_added_is_removed_again(self):
+        t = "# mine\n[a]\nb = 1\n"
+        self.roundtrip(t)
+        self.assertEqual(self.c.read_text(), t)
+
+    def test_section_we_added_is_removed_after_a_reinstall_too(self):
+        t = "[a]\nb = 1\n"
+        self.c.write_text(t)
+        R.register(self.c, ENTRY); R.register(self.c, {**ENTRY, "command": "/y"})
+        R.unregister(self.c)
+        self.assertEqual(self.c.read_text(), t)
+
+    def test_section_we_added_stays_if_the_user_put_something_in_it(self):
+        self.c.write_text("[a]\nb = 1\n")
+        R.register(self.c, ENTRY)
+        self.c.write_text(self.c.read_text().replace("enabled = true", "enabled = false"))
+        R.unregister(self.c)
+        self.assertEqual(self.data()["tools"], {"mcp": {"enabled": False}})
+
+    def test_config_we_created_is_removed(self):
+        R.register(self.c, ENTRY)
+        R.unregister(self.c)
+        self.assertFalse(self.c.exists())
+
     def test_inline_roundtrip(self):
         t = f"[tools.mcp]\nservers = {json.dumps(json.dumps([HA]))}\n"
         self.assertEqual(self.roundtrip(t), tomllib.loads(t))

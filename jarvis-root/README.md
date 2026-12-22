@@ -2,13 +2,13 @@
 
 Root tools for [OpenJarvis](https://github.com/open-jarvis/OpenJarvis) on your own rooted Android phone, plus a sentinel that looks after the phone in the background.
 
-**Status: not yet run on a real phone.** See [What was not tested](#what-was-not-tested) before you rely on it.
+**Status: not yet installed on a real phone.** A first try on a Pixel with ReSukiSU stopped partway, because Termux's root had its powers removed. The problems that try found are fixed, but not retried yet. See [What was not tested](#what-was-not-tested) before you rely on it.
 
 ## Install
 
-You need a phone rooted with Magisk (KernelSU and APatch use the same boot folder), Termux from F-Droid, and OpenJarvis already installed.
+You need a phone rooted with Magisk, KernelSU, ReSukiSU or APatch, Termux from F-Droid, and OpenJarvis already installed.
 
-1. In Magisk, allow Termux under **Superuser**.
+1. In your root app, allow Termux under **Superuser**. KernelSU-based apps such as ReSukiSU can give Termux root with its powers removed. If the installer says so, give Termux's profile full capabilities. Anything in Termux can then control the whole phone.
 2. In Termux:
    ```
    pkg install -y git python
@@ -30,9 +30,9 @@ The installer works this out itself:
 | OpenJarvis is in | How the tools connect |
 |---|---|
 | Plain Termux | OpenJarvis starts the tool server directly |
-| A proot-distro Linux environment, such as Ubuntu | The tool server runs in Termux, on `127.0.0.1:8765`, locked with a random token. The phone's real `su` may not work inside the Linux environment. |
+| A proot-distro Linux environment, such as Ubuntu | The tool server runs in Termux, on `127.0.0.1:8765` or the next free port, locked with a random token. The phone's real `su` may not work inside the Linux environment. |
 
-If it finds more than one, it asks you to choose with `--distro ubuntu` or `--distro termux`. If OpenJarvis is somewhere else, use `--openjarvis-dir /path/to/.openjarvis`.
+A `jarvis` command in Termux that only opens a Linux environment is not counted. If it finds more than one, it asks you to choose with `--distro ubuntu` or `--distro termux`. If OpenJarvis is somewhere else, use `--openjarvis-dir /path/to/.openjarvis`.
 
 ### What it changes in OpenJarvis
 
@@ -93,12 +93,13 @@ Other commands: `jarvisctl start | stop | restart | events | logs`.
 
 ## Safety limits
 
-- The Android system, Magisk, Termux and everything running in it, Google Play services, the Arc Reactor launcher, and your current home screen and keyboard can't be stopped or frozen. Settings can add to this list but not remove from it.
+- The Android system, Magisk, KernelSU, ReSukiSU, APatch, Termux and everything running in it, Google Play services, the Arc Reactor launcher, the OpenJarvis apps, and your current home screen and keyboard can't be stopped or frozen. Settings can add to this list but not remove from it.
 - Processes owned by the Android system can't be killed.
+- If another app takes the tool server's port, the keeper tells you and doesn't start OpenJarvis, which would send that app the token. Running the installer again picks a new port and token.
 - App and permission names are checked before they reach a command, and screenshots can only be saved under `/sdcard`.
 - `root_shell` refuses to run unless you set `"allow_root_shell": true`. Its blocked-words list catches accidents. It does not make the tool safe.
 
-These limits guard against mistakes by the AI. They don't contain software that already runs in Termux: once you allow Termux in Magisk, anything in Termux can use root. That includes OpenJarvis itself if you turn on its own shell tool.
+These limits guard against mistakes by the AI. They don't contain software that already runs in Termux: once you give Termux full root, anything in Termux can use root. That includes OpenJarvis itself if you turn on its own shell tool.
 
 The AI can still reboot the phone, turn off Wi-Fi, or freeze an ordinary app. To hide a tool, add `"exclude_tools": ["power"]` to the `jarvis-root` server entry in OpenJarvis's servers file. Reinstalling resets that entry.
 
@@ -118,11 +119,11 @@ python -m unittest discover -s tests -t .
 
 ### What was not tested
 
-Nothing here has run on a real phone. The parts most likely to need adjusting are:
+The tools and sentinel have not run on a real phone. The parts most likely to need adjusting are:
 
 - **Android commands.** Phone makers and Android versions differ, especially for `toggle`, `notify`, `speak`, `cpu_governor` and temperature sensors.
 - **Starting at boot**, through both the Magisk script and Termux:Boot.
-- **Root details:** Magisk's prompts, SELinux rules, and KernelSU or APatch in place of Magisk.
+- **Root details:** prompts, SELinux rules, and how each root app starts the boot script.
 - **proot-distro:** starting OpenJarvis inside a real Linux environment. Folder layouts for versions 4 and 5 are handled, based on version 5's source code and the known layout of version 4.
 - **Battery use** of the sentinel over a full day.
 

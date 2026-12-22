@@ -1,7 +1,7 @@
 """The HTTP transport used when OpenJarvis runs inside a Linux environment."""
-import json, threading, unittest, urllib.error, urllib.request
+import json, socket, threading, unittest, urllib.error, urllib.request
 
-from jarvis_root import mcp_server
+from jarvis_root import mcp_server, ports
 
 
 class Http(unittest.TestCase):
@@ -44,6 +44,29 @@ class Http(unittest.TestCase):
 
     def test_only_listens_on_this_phone(self):
         self.assertEqual(self.srv.server_address[0], "127.0.0.1")
+
+    def test_can_prove_it_is_ours_without_being_sent_the_token(self):
+        port = self.srv.server_port
+        self.assertEqual(ports.state(port, "tok"), "ours")
+        self.assertEqual(ports.state(port, "different"), "other")
+
+    def test_another_app_on_the_port_is_recognised_and_never_sees_the_token(self):
+        seen = []
+        with socket.create_server(("127.0.0.1", 0)) as s:
+            def app():
+                c, _ = s.accept(); c.close()      # the plain "is anyone there" connection
+                c, _ = s.accept()
+                seen.append(c.recv(4096)); c.sendall(b"HTTP/1.0 200 OK\r\n\r\nhello"); c.close()
+            t = threading.Thread(target=app, daemon=True); t.start()
+            self.assertEqual(ports.state(s.getsockname()[1], "sekrit-token"), "other")
+            t.join(5)
+        self.assertTrue(seen and seen[0].startswith(b"GET "))
+        self.assertNotIn(b"sekrit-token", seen[0])
+
+    def test_free_port(self):
+        with socket.create_server(("127.0.0.1", 0)) as s:
+            port = s.getsockname()[1]
+        self.assertEqual(ports.state(port, "tok"), "free")
 
     def test_empty_token_is_never_accepted(self):
         with self.assertRaises(ValueError):

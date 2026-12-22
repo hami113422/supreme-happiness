@@ -20,7 +20,8 @@ class Protected(unittest.TestCase):
 
     def test_essential_apps_cannot_be_frozen(self):
         for p in ("com.android.settings", "com.google.android.gms", "com.termux.boot",
-                  "com.arcreactor.launcher", "com.android.providers.contacts", "me.weishu.kernelsu"):
+                  "com.arcreactor.launcher", "com.android.providers.contacts", "me.weishu.kernelsu",
+                  "com.resukisu.resukisu", "com.openjarvis.hud"):
             self.refuses(caps.app_action, "freeze", p)
 
     def test_essential_app_permissions_cannot_be_revoked(self):

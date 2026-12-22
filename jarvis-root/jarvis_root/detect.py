@@ -1,5 +1,6 @@
 """Find OpenJarvis: in plain Termux, or in a Linux environment (proot-distro) inside it."""
 import os
+import re
 import shlex
 import shutil
 from dataclasses import dataclass
@@ -18,6 +19,7 @@ class Install:
     distro: str | None = None
     user: str | None = None
     rootfs: Path | None = None
+    shortcut: bool = False       # the Termux command only opens a Linux environment
 
     @property
     def label(self):
@@ -45,6 +47,16 @@ def _binary(home, root=None):
     return None
 
 
+def _is_shortcut(command):
+    """True for a script that starts the real jarvis inside a Linux environment."""
+    try:
+        with open(command, "rb") as fh:
+            text = fh.read(65536)
+    except OSError:
+        return False
+    return text.startswith(b"#!") and re.search(rb"\b(proot|chroot)", text) is not None
+
+
 def _rootfs(prefix):
     base = prefix / "var/lib/proot-distro"
     for p in sorted(base.glob("containers/*/rootfs")):     # proot-distro 5
@@ -68,8 +80,11 @@ def find(home, prefix, env=os.environ):
         jarvis = str(prefix / "bin/jarvis")
     if not jarvis and env.get("PATH"):
         jarvis = shutil.which("jarvis", path=env["PATH"])
+    shortcut = bool(jarvis) and _is_shortcut(jarvis)
+    if shortcut:
+        jarvis = None
     if cfg.is_dir() or jarvis:
-        found.append(Install("termux", cfg, jarvis))
+        found.append(Install("termux", cfg, jarvis, shortcut=shortcut))
     for name, root in _rootfs(prefix):
         for h in [root / "root", *sorted(root.glob("home/*"))]:
             personal = os.path.lexists(h / ".local/bin/jarvis")
@@ -84,9 +99,14 @@ def choose(found, distro=None, openjarvis_dir=None):
         d = Path(openjarvis_dir).expanduser().resolve()
         if not d.is_dir():
             raise NotFound(f"{d} is not a folder")
+        for i in found:
+            if i.config_dir.resolve() == d:
+                return i
         return Install("custom", d)
     if distro:
         found = [i for i in found if distro in (i.distro, i.kind)]
+    else:
+        found = [i for i in found if not i.shortcut] or found
     # A folder with no jarvis command is probably a leftover, so prefer the ones that have it.
     best = [i for i in found if i.jarvis] or found
     if len(best) == 1:
@@ -95,5 +115,8 @@ def choose(found, distro=None, openjarvis_dir=None):
         raise NotFound("Could not find OpenJarvis in Termux or in a proot-distro Linux environment.\n"
                        "If it is somewhere else, find the folder that holds its config.toml and run:\n"
                        "  bash install.sh --openjarvis-dir /path/to/.openjarvis")
+    names = [i.distro or i.kind for i in best]
     raise NotFound("Found more than one OpenJarvis. Choose one:\n" + "\n".join(
-        f"  bash install.sh --distro {i.distro or i.kind}    ({i.config_dir})" for i in best))
+        f"  bash install.sh --distro {n}    ({i.config_dir})" if names.count(n) == 1
+        else f"  bash install.sh --openjarvis-dir {shlex.quote(str(i.config_dir))}"
+        for n, i in zip(names, best)))

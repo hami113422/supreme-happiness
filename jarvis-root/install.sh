@@ -13,10 +13,8 @@ export JARVIS_ROOT_HOME=$HOME/.jarvis-root PYTHONDONTWRITEBYTECODE=1
 ADB=${JARVIS_ADB_DIR:-/data/adb}
 
 echo "[1/5] Checking root, Python and OpenJarvis"
-if ! su -c id 2>/dev/null | grep -q "uid=0"; then
-  echo "No root access. Open Magisk, allow Termux under Superuser, and run this again." >&2
-  exit 1
-fi
+. "$SRC/rootcheck.sh"
+check_root || exit 1
 command -v python >/dev/null || pkg install -y python
 python -c 'import sys; sys.exit(sys.version_info < (3, 11))' ||
   { echo "Python 3.11 or newer is needed. Run: pkg upgrade python" >&2; exit 1; }
@@ -26,7 +24,7 @@ echo "[2/5] Copying files to $APP"
 if [ "$SRC" != "$APP" ]; then
   mkdir -p "$APP"
   rm -rf "${APP:?}/jarvis_root" "${APP:?}/boot"
-  cp -R "$SRC/jarvis_root" "$SRC/boot" "$SRC/jarvisctl" "$SRC/install.sh" "$SRC/uninstall.sh" "$APP/"
+  cp -R "$SRC/jarvis_root" "$SRC/boot" "$SRC/jarvisctl" "$SRC/install.sh" "$SRC/uninstall.sh" "$SRC/rootcheck.sh" "$APP/"
 fi
 cat > "$PREFIX/bin/jarvis-root-mcp" <<SH
 #!$PREFIX/bin/sh
@@ -42,9 +40,9 @@ PYTHONPATH=$APP python -m jarvis_root.setup install "$@"
 echo "[4/5] Setting up start on boot"
 if [ -z "${JARVIS_NO_START:-}" ]; then   # stop an earlier version before replacing its script
   "$PREFIX/bin/jarvisctl" stop >/dev/null 2>&1 || true
-  su -c "pkill -f '[9]9-jarvis-root.sh'" || true
-  pkill -f '[j]arvis_root.keeper' || true
-  pkill -f '[j]arvis_root.mcp_server --http' || true
+  su -c "pkill -f '[9]9-jarvis-root[.]sh'" || true
+  pkill -f '[-]m jarvis_root[.]keeper' || true
+  pkill -f '[-]m jarvis_root[.]mcp_server --http' || true
 fi
 su -c "mkdir -p '$ADB/service.d' && cp '$APP/boot/99-jarvis-root.sh' '$ADB/service.d/99-jarvis-root.sh' && chmod 755 '$ADB/service.d/99-jarvis-root.sh'"
 mkdir -p "$HOME/.termux/boot"

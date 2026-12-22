@@ -10,7 +10,7 @@ import json
 import sys
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
-from . import __version__, caps, config, events
+from . import __version__, caps, config, events, ports
 
 
 def as_bool(v):
@@ -155,6 +155,12 @@ def make_http_server(token, port):
             self.send_header("Content-Length", str(len(body)))
             self.end_headers()
             self.wfile.write(body)
+
+        def do_GET(self):
+            nonce = self.path.removeprefix("/whoami/")
+            if nonce == self.path or len(nonce) > 64:
+                return self.reply(404)
+            self.reply(200, ports.proof(token, nonce).encode())
 
         def do_POST(self):
             # Every app on the phone can reach 127.0.0.1, so the token is the lock.

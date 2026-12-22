@@ -18,6 +18,7 @@ from pathlib import Path
 
 NAME = "jarvis-root"
 OWN_FILE = "jarvis-root-mcp.json"
+MARK = "# added by jarvis-root"  # on a section header we wrote, so uninstall can remove it
 _HEADER = re.compile(r"\s*\[\s*tools\s*\.\s*mcp\s*\]\s*(#.*)?$")
 _TABLE = re.compile(r"\s*\[")
 _SERVERS = re.compile(r"""(\s*servers\s*=\s*)("(?:[^"\\]|\\.)*"|'[^']*')(\s*(?:#.*)?)$""")
@@ -48,6 +49,7 @@ class _Config:
     def __init__(self, path, rootfs):
         self.path, self.rootfs = Path(path), rootfs and Path(rootfs)
         self.exists = self.path.exists()
+        self.backup = self.path.with_name(self.path.name + ".before-jarvis-root")
         try:
             self.text = self.path.read_text(encoding="utf-8") if self.exists else ""
             self.data = tomllib.loads(self.text)
@@ -107,7 +109,7 @@ class _Config:
         if head is None:
             gap = "" if not self.text else "\n" if self.text.endswith("\n") else "\n\n"
             mcp.setdefault("enabled", True)
-            new = f"{self.text}{gap}[tools.mcp]\nenabled = true\nservers = {_toml_string(value)}\n"
+            new = f"{self.text}{gap}[tools.mcp]  {MARK}\nenabled = true\nservers = {_toml_string(value)}\n"
         else:
             end = next((i for i in range(head + 1, len(lines)) if _TABLE.match(lines[i])), len(lines))
             at = next((i for i in range(head + 1, end) if _SERVERS.match(lines[i].rstrip("\r\n"))), None)
@@ -119,6 +121,15 @@ class _Config:
                 if not lines[head].endswith("\n"):
                     lines[head] += "\n"
                 lines.insert(head + 1, f"servers = {_toml_string(value)}\n")
+            if value is None and MARK in lines[head] and mcp == {"enabled": True}:
+                section = [l.strip() for l in lines[head + 1:end] if l.strip()]
+                if section == ["enabled = true"]:
+                    del lines[head:end]
+                    if head and not lines[head - 1].strip():
+                        del lines[head - 1]
+                    del want["tools"]["mcp"]
+                    if not want["tools"] and "tools" not in tomllib.loads("".join(lines)):
+                        del want["tools"]
             new = "".join(lines)
         try:
             ok = tomllib.loads(new) == want
@@ -131,9 +142,8 @@ class _Config:
     def save(self, text):
         if text == self.text:
             return
-        backup = self.path.with_name(self.path.name + ".before-jarvis-root")
-        if self.exists and not backup.exists():
-            shutil.copy2(self.path, backup)
+        if self.exists and not self.backup.exists() and MARK not in self.text:
+            shutil.copy2(self.path, self.backup)
         _write(self.path, text)
 
 
@@ -174,6 +184,8 @@ def unregister(config, rootfs=None, name=NAME):
         c.save(c.with_servers(json.dumps(rest, ensure_ascii=False) if rest else None))
         if ours:
             c.file.unlink(missing_ok=True)
+        if not c.path.read_text().strip() and not c.backup.exists():
+            c.path.unlink()  # we created this file
 
 
 def _notes(data):

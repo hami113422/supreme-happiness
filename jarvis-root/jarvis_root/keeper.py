@@ -6,12 +6,11 @@ So the root sentinel watches the phone, and this small loop restarts OpenJarvis.
 """
 import fcntl
 import os
-import socket
 import subprocess
 import sys
 import time
 
-from . import caps, config as C, events
+from . import caps, config as C, events, ports
 from .root import RootError
 
 EVERY = 15  # seconds
@@ -37,12 +36,6 @@ def processes():
     return out
 
 
-def listening(port):
-    with socket.socket() as s:
-        s.settimeout(1)
-        return s.connect_ex(("127.0.0.1", int(port))) == 0
-
-
 class Backoff:
     """Waits 1, 2, 4 ... up to 30 minutes between restarts, and resets after 5 good minutes."""
 
@@ -66,10 +59,11 @@ class Backoff:
 
 
 class Keeper:
-    def __init__(self, now=time.time, spawn=spawn, processes=processes, listening=listening):
-        self.now, self.spawn, self.processes, self.listening = now, spawn, processes, listening
+    def __init__(self, now=time.time, spawn=spawn, processes=processes, port_state=ports.state):
+        self.now, self.spawn, self.processes, self.port_state = now, spawn, processes, port_state
         self.jarvis, self.mcp = Backoff(), Backoff()
         self.children = []
+        self.port_taken = False
 
     def start(self, cmd, log):
         self.children.append(self.spawn(cmd, log))
@@ -83,9 +77,17 @@ class Keeper:
         self.keep_jarvis_up(cfg)
 
     def keep_tools_up(self, port):
-        if self.listening(port):
+        state = self.port_state(int(port), (C.HOME / "mcp-token").read_text().strip())
+        if state == "ours":
             self.mcp.healthy(self.now())
+            self.port_taken = False
             return True
+        if state == "other":
+            if not self.port_taken:  # say it once, not every 15 seconds
+                self.port_taken = True
+                self.alert(f"Another app is using port {port}, so the root tools are off and I won't start "
+                           "OpenJarvis. In Termux, run: bash ~/jarvis-root/install.sh")
+            return False
         if self.mcp.may_start(self.now()):
             self.start(MCP_CMD, "mcp.log")
             events.log("action", "started the root tool server")
@@ -99,12 +101,15 @@ class Keeper:
             self.jarvis.healthy(self.now())
         elif self.jarvis.may_start(self.now()):
             self.start(w["start_cmd"], "jarvis.log")
-            events.log("action", "OpenJarvis was not running, started it")
-            if cfg["notify"]:
-                try:
-                    caps.notify("Jarvis", "OpenJarvis was not running, so I started it")
-                except RootError as e:
-                    events.log("error", f"notification failed: {e}")
+            self.alert("OpenJarvis was not running, so I started it")
+
+    def alert(self, text):
+        events.log("action", text)
+        if C.load()["notify"]:
+            try:
+                caps.notify("Jarvis", text)
+            except RootError as e:
+                events.log("error", f"notification failed: {e}")
 
 
 def main():

@@ -6,7 +6,7 @@ import secrets
 import sys
 from pathlib import Path
 
-from . import config as C, detect, register
+from . import config as C, detect, ports, register
 
 JARVIS_PORT = 8000
 STATE = "install.json"
@@ -33,10 +33,17 @@ def user_settings():
     return cfg
 
 
-def server_entry(found, token):
+def pick_port(wanted, token):
+    """The wanted port, or the next one no other app is using."""
+    for port in [wanted, *range(8766, 8800)]:
+        if ports.state(port, token) != "other":
+            return port
+    raise OSError("Every port from 8766 to 8799 is in use by another app")
+
+
+def server_entry(found, token, port):
     if found.kind == "termux":
         return {"name": register.NAME, "command": f"{os.environ['PREFIX']}/bin/jarvis-root-mcp", "args": []}
-    port = user_settings().get("mcp", {}).get("port", C.DEFAULTS["mcp"]["port"])
     return {"name": register.NAME, "url": f"http://127.0.0.1:{port}/mcp", "token": token}
 
 
@@ -44,7 +51,7 @@ def check(args):
     """Everything that can go wrong, tried before the installer changes anything."""
     found = locate(args)
     user_settings()
-    register.register(found.config_dir / "config.toml", server_entry(found, "x"), found.rootfs, dry_run=True)
+    register.register(found.config_dir / "config.toml", server_entry(found, "x", 0), found.rootfs, dry_run=True)
     print(f"  OpenJarvis: {found.label}, settings in {found.config_dir}")
 
 
@@ -52,13 +59,22 @@ def install(args):
     found = locate(args)
     C.HOME.mkdir(parents=True, exist_ok=True)
     token_file = C.HOME / "mcp-token"
-    if not token_file.exists():
-        write_private(token_file, secrets.token_urlsafe(32))
 
     # Only what depends on this phone goes in config.json. Everything else stays a
     # default, so later versions can improve it.
     cfg = user_settings()
-    cfg.setdefault("mcp", {})["transport"] = "stdio" if found.kind == "termux" else "http"
+    mcp = cfg.setdefault("mcp", {})
+    mcp["transport"] = "stdio" if found.kind == "termux" else "http"
+    wanted = port = int(mcp.get("port", C.DEFAULTS["mcp"]["port"]))
+    token = token_file.read_text().strip() if token_file.exists() else ""
+    if mcp["transport"] == "http":
+        port = mcp["port"] = pick_port(wanted, token)
+        if port != wanted:
+            print(f"  NOTE: another app is using port {wanted}, so I chose {port}.")
+            token = ""  # OpenJarvis may have sent the old one to that app
+    if not token:
+        token = secrets.token_urlsafe(32)
+        write_private(token_file, token)
     cfg.setdefault("watchdog", {}).setdefault("start_cmd", "")
     old = json.loads((C.HOME / STATE).read_text()) if (C.HOME / STATE).exists() else {}
     if cfg["watchdog"]["start_cmd"] in ("", old.get("start_cmd")):  # keep a command the user wrote
@@ -69,7 +85,7 @@ def install(args):
     if old and old["config"] != str(found.config_dir / "config.toml"):
         register.unregister(old["config"], old["rootfs"])  # OpenJarvis moved
     notes = register.register(found.config_dir / "config.toml",
-                              server_entry(found, token_file.read_text().strip()), found.rootfs)
+                              server_entry(found, token, port), found.rootfs)
     write_private(C.HOME / STATE, json.dumps({
         "config": str(found.config_dir / "config.toml"),
         "rootfs": str(found.rootfs) if found.rootfs else None,

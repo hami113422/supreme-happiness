@@ -1,5 +1,5 @@
 """Runs the real install.sh and uninstall.sh against a pretend phone in a temp folder."""
-import json, os, shutil, subprocess, sys, tempfile, tomllib, unittest
+import json, os, re, shutil, socket, subprocess, sys, tempfile, tomllib, unittest
 from pathlib import Path
 
 SRC = Path(__file__).resolve().parents[1]
@@ -8,7 +8,7 @@ FAKE_SU = """#!/bin/sh
 [ -n "$NO_ROOT" ] && { echo "Permission denied" >&2; exit 1; }
 [ "$1" = "-c" ] || exit 2
 echo "$2" >> "$SU_LOG"
-case "$2" in id) echo "uid=0(root) gid=0(root)";; *pkill*|*pgrep*) exit 1;; *) exec sh -c "$2";; esac
+case "$2" in *CapEff*) printf '0\nCapEff:\t%s\n' "${CAPS:-000001ffffffffff}";; *pkill*|*pgrep*) exit 1;; *) exec sh -c "$2";; esac
 """
 
 
@@ -21,6 +21,8 @@ class Install(unittest.TestCase):
         (self.prefix / "bin").mkdir(parents=True); self.home.mkdir()
         self.service = self.t / "adb/service.d"
         self.script("su", FAKE_SU)
+        for tool in ("pkill", "pgrep"):       # never touch real processes on this computer
+            self.script(tool, "#!/bin/sh\nexit 1\n")
         self.script("pkg", "#!/bin/sh\nexit 0\n")
         (self.prefix / "bin/python").symlink_to(sys.executable)
         (self.prefix / "bin/sh").symlink_to("/bin/sh")
@@ -100,6 +102,40 @@ class Install(unittest.TestCase):
     def test_stops_without_root(self):
         self.openjarvis(self.home)
         self.assert_changes_nothing("Magisk", NO_ROOT="1")
+
+    def test_stop_patterns_match_only_our_programs(self):
+        text = "".join((SRC / f).read_text() for f in ("install.sh", "uninstall.sh", "jarvisctl"))
+        patterns = set(re.findall(r"p(?:kill|grep) -f '([^']+)'", text))
+        self.assertGreaterEqual(len(patterns), 4)
+        ours = ["python -m jarvis_root.sentinel", "python -m jarvis_root.keeper", "sh /x/99-jarvis-root.sh",
+                "python -m jarvis_root.mcp_server --http"]
+        for p in patterns:
+            self.assertTrue(any(re.search(p, o) for o in ours), p)
+            for other in ("nano jarvis_root/keeper.py", f"sh -c pkill -f '{p}'", "vi jarvis_root/sentinel.py"):
+                self.assertIsNone(re.search(p, other), (p, other))
+
+    def test_stops_when_root_has_no_powers(self):
+        # What ReSukiSU gave Termux on the first real phone: uid 0 that can do nothing.
+        self.openjarvis(self.home)
+        self.assert_changes_nothing("capabilities", CAPS="0000000000000000")
+
+    def test_stops_when_root_cannot_override_file_permissions(self):
+        self.openjarvis(self.home)
+        self.assert_changes_nothing("capabilities", CAPS="000001fffffffffd")
+
+    def test_moves_to_a_free_port_and_changes_the_token(self):
+        oj = self.openjarvis(self.prefix / "var/lib/proot-distro/containers/ubuntu/rootfs/root")
+        self.run_sh("install.sh")
+        old, = self.servers(oj)
+        port = int(old["url"].split(":")[2].split("/")[0])
+        with socket.create_server(("127.0.0.1", port)):
+            r = self.run_sh("install.sh")
+        new, = self.servers(oj)
+        self.assertNotEqual(new["url"], old["url"])
+        self.assertNotEqual(new["token"], old["token"])   # the other app may have seen the old one
+        self.assertIn(f"port {port}", r.stdout)
+        cfg = json.loads((self.home / ".jarvis-root/config.json").read_text())
+        self.assertIn(f":{cfg['mcp']['port']}/", new["url"])
 
     def test_stops_on_a_config_it_cannot_edit(self):
         self.openjarvis(self.home, "[tools.mcp]\nservers = [1]\n")

@@ -16,8 +16,9 @@ class Keep(unittest.TestCase):
         p = mock.patch.object(C, "load", side_effect=lambda: self.cfg); p.start(); self.addCleanup(p.stop)
         p = mock.patch.object(keeper.caps, "notify"); self.notify = p.start(); self.addCleanup(p.stop)
         self.k = keeper.Keeper(now=lambda: self.t, spawn=lambda cmd, log: self.started.append(cmd),
-                               processes=lambda: self.procs, listening=lambda port: self.up)
-        self.up = True
+                               processes=lambda: self.procs, port_state=lambda port, token: self.port)
+        self.port = "ours"
+        (C.HOME / "mcp-token").write_text("tok")
 
     def ticks(self, seconds, step=15):
         for _ in range(0, seconds, step):
@@ -52,13 +53,21 @@ class Keep(unittest.TestCase):
     def test_http_tool_server_comes_up_before_openjarvis(self):
         # OpenJarvis only looks for tools once, when it starts.
         self.cfg["mcp"]["transport"] = "http"
-        self.up = False
+        self.port = "free"
         self.k.tick()
         self.assertEqual(len(self.started), 1)
         self.assertIn("jarvis_root.mcp_server", str(self.started[0]))
-        self.up = True
+        self.port = "ours"
         self.k.tick()
         self.assertEqual(self.started[1], "jarvis serve")
+
+    def test_another_app_on_the_port_stops_openjarvis_being_started(self):
+        # OpenJarvis would send the root token to whatever answers there.
+        self.cfg["mcp"]["transport"] = "http"
+        self.port = "other"
+        self.ticks(600)
+        self.assertEqual(self.started, [])
+        self.notify.assert_called_once()
 
     def test_writes_heartbeat(self):
         self.k.tick()

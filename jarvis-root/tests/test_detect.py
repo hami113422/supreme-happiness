@@ -53,6 +53,28 @@ class Detect(unittest.TestCase):
         self.make(self.distro("ubuntu") / "root")
         self.assertEqual(self.pick().kind, "proot")
 
+    def wrapper(self):
+        p = self.prefix / "bin/jarvis"
+        p.parent.mkdir(exist_ok=True)
+        p.write_text('#!/data/data/com.termux/files/usr/bin/sh\nexec proot-distro login ubuntu -- jarvis "$@"\n')
+
+    def test_termux_shortcut_into_a_distro_is_not_an_install(self):
+        self.wrapper(); self.make(self.home, binary=False)
+        self.make(self.distro("ubuntu") / "root")
+        self.assertEqual(self.pick().distro, "ubuntu")
+
+    def test_shortcut_points_to_the_distro_even_if_its_command_is_somewhere_unusual(self):
+        self.wrapper(); self.make(self.home, binary=False)
+        self.make(self.distro("ubuntu") / "root", binary=False)
+        self.assertEqual(self.pick().distro, "ubuntu")
+
+    def test_two_users_in_one_distro_can_be_told_apart(self):
+        r = self.distro("ubuntu"); self.make(r / "root"); self.make(r / "home/tony")
+        with self.assertRaisesRegex(D.NotFound, "--openjarvis-dir .*tony"):
+            self.pick()
+        i = self.pick(openjarvis_dir=r / "home/tony/.openjarvis")
+        self.assertEqual((i.kind, i.user), ("proot", "tony"))
+
     def test_nothing_found(self):
         with self.assertRaisesRegex(D.NotFound, "--openjarvis-dir"):
             self.pick()

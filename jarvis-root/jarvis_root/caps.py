@@ -17,11 +17,11 @@ PROTECTED = {
     "com.google.android.packageinstaller", "com.android.permissioncontroller",
     "com.google.android.permissioncontroller", "com.google.android.gms", "com.google.android.gsf",
     "com.android.webview", "com.google.android.webview", "com.android.bluetooth", "com.android.nfc",
-    "com.topjohnwu.magisk", "me.weishu.kernelsu", "me.bmax.apatch",
+    "com.topjohnwu.magisk", "me.weishu.kernelsu", "me.bmax.apatch", "com.resukisu.resukisu",
     "com.arcreactor.launcher",  # this repository's launcher
 }
 # These also cover everything below them, such as com.termux.boot.
-PROTECTED_TREES = ("com.termux", "com.android.systemui", "com.android.phone", "com.android.server",
+PROTECTED_TREES = ("com.termux", "com.openjarvis", "com.android.systemui", "com.android.phone", "com.android.server",
                    "com.android.providers", "com.android.networkstack", "com.google.android.networkstack")
 FIRST_APP_UID = 10000  # Android gives lower ids to the system itself
 

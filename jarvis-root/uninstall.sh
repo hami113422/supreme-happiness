@@ -10,22 +10,23 @@ ADB=${JARVIS_ADB_DIR:-/data/adb}
 failed=0
 cd "$HOME" || exit 1
 
-if ! su -c id 2>/dev/null | grep -q "uid=0"; then
-  echo "No root access, so nothing was removed. Allow Termux in Magisk and run this again." >&2
+. "$SRC/rootcheck.sh"
+if ! check_root; then
+  echo "Nothing was removed." >&2
   echo "Without root, $ADB/service.d/99-jarvis-root.sh would keep starting the sentinel at boot." >&2
   exit 1
 fi
 
 echo "Stopping"
 sh "$SRC/jarvisctl" stop >/dev/null 2>&1
-su -c "pkill -f '[9]9-jarvis-root.sh'"
-pkill -f '[j]arvis_root.keeper'
+su -c "pkill -f '[9]9-jarvis-root[.]sh'"
+pkill -f '[-]m jarvis_root[.]keeper'
 # The sentinel puts battery saver and CPU speed back before it exits. Give it time.
 for _ in 1 2 3 4 5 6 7 8 9 10; do
-  su -c "pgrep -f '[j]arvis_root.sentinel'" >/dev/null 2>&1 || break
+  su -c "pgrep -f '[-]m jarvis_root[.]sentinel'" >/dev/null 2>&1 || break
   sleep 1
 done
-pkill -f '[j]arvis_root.mcp_server'
+pkill -f '[-]m jarvis_root[.]mcp_server'
 
 echo "Removing the tools from OpenJarvis"
 if ! PYTHONPATH=$SRC python -m jarvis_root.setup uninstall; then
