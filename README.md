@@ -45,3 +45,7 @@ echo "sdk.dir=/path/to/android-sdk" > local.properties
 Run the tests (including the screenshot renders in `app/build/screens`) with `./gradlew :app:testDebugUnitTest`.
 
 The APK is written to `app/build/outputs/apk/release/app-release.apk`. It needs Android 11 or newer.
+
+## Coding on the phone
+
+[termux-setup](termux-setup/README.md) is a separate one-paste script that installs dev tools, Claude Code and an optional offline coding model in Termux.
