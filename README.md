@@ -27,3 +27,7 @@ echo "sdk.dir=/path/to/android-sdk" > local.properties
 ```
 
 The APK is written to `app/build/outputs/apk/release/app-release.apk`. It needs Android 8.0 or newer.
+
+## Coding on the phone
+
+[termux-setup](termux-setup/README.md) is a separate one-paste script that installs dev tools, Claude Code and an optional offline coding model in Termux.
