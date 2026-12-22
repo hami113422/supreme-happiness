@@ -1,7 +1,6 @@
 """Event log and the sentinel's saved state.
 
-The sentinel runs as root and the tool server runs as Termux. Android's SELinux
-rules stop Termux from writing to a file that root created, so each side writes
+The sentinel, the tool server and the keeper are separate programs, so each writes
 its own log file and readers merge them.
 """
 import json
@@ -9,7 +8,7 @@ from datetime import datetime
 
 from . import config as C
 
-WRITER = "tools"  # the sentinel and the keeper set their own name at startup
+WRITER = "tools"  # each program sets its own name at startup
 
 
 def _f(name):

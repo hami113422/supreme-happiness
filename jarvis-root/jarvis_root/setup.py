@@ -1,4 +1,4 @@
-"""The part of install.sh and uninstall.sh that works on files. Run by those scripts."""
+"""The Termux half of installing: OpenJarvis's settings, the token, and a copy of Python for root."""
 import argparse
 import json
 import os
@@ -6,7 +6,7 @@ import secrets
 import sys
 from pathlib import Path
 
-from . import config as C, detect, ports, register
+from . import bundle, config as C, detect, ports, register
 
 JARVIS_PORT = 8000
 STATE = "install.json"
@@ -20,7 +20,10 @@ def write_private(path, text):
 
 
 def locate(args):
-    return detect.choose(detect.find(Path.home(), os.environ["PREFIX"]), args.distro, args.openjarvis_dir)
+    found = detect.choose(detect.find(Path.home(), os.environ["PREFIX"]), args.distro, args.openjarvis_dir)
+    if str(found.config_dir.resolve()).startswith(("/sdcard", "/storage", "/mnt")):
+        raise OSError(f"{found.config_dir} is on shared storage, where other apps could read the token")
+    return found
 
 
 def user_settings():
@@ -41,9 +44,7 @@ def pick_port(wanted, token):
     raise OSError("Every port from 8766 to 8799 is in use by another app")
 
 
-def server_entry(found, token, port):
-    if found.kind == "termux":
-        return {"name": register.NAME, "command": f"{os.environ['PREFIX']}/bin/jarvis-root-mcp", "args": []}
+def server_entry(token, port):
     return {"name": register.NAME, "url": f"http://127.0.0.1:{port}/mcp", "token": token}
 
 
@@ -51,7 +52,7 @@ def check(args):
     """Everything that can go wrong, tried before the installer changes anything."""
     found = locate(args)
     user_settings()
-    register.register(found.config_dir / "config.toml", server_entry(found, "x", 0), found.rootfs, dry_run=True)
+    register.register(found.config_dir / "config.toml", server_entry("x", 0), found.rootfs, dry_run=True)
     print(f"  OpenJarvis: {found.label}, settings in {found.config_dir}")
 
 
@@ -64,14 +65,14 @@ def install(args):
     # default, so later versions can improve it.
     cfg = user_settings()
     mcp = cfg.setdefault("mcp", {})
-    mcp["transport"] = "stdio" if found.kind == "termux" else "http"
-    wanted = port = int(mcp.get("port", C.DEFAULTS["mcp"]["port"]))
+    mcp.pop("transport", None)  # used by an earlier version
+    cfg.pop("backup", None)
+    wanted = int(mcp.get("port", C.DEFAULTS["mcp"]["port"]))
     token = token_file.read_text().strip() if token_file.exists() else ""
-    if mcp["transport"] == "http":
-        port = mcp["port"] = pick_port(wanted, token)
-        if port != wanted:
-            print(f"  NOTE: another app is using port {wanted}, so I chose {port}.")
-            token = ""  # OpenJarvis may have sent the old one to that app
+    port = mcp["port"] = pick_port(wanted, token)
+    if port != wanted:
+        print(f"  NOTE: another app is using port {wanted}, so I chose {port}.")
+        token = ""  # OpenJarvis may have sent the old one to that app
     if not token:
         token = secrets.token_urlsafe(32)
         write_private(token_file, token)
@@ -79,17 +80,20 @@ def install(args):
     old = json.loads((C.HOME / STATE).read_text()) if (C.HOME / STATE).exists() else {}
     if cfg["watchdog"]["start_cmd"] in ("", old.get("start_cmd")):  # keep a command the user wrote
         cfg["watchdog"]["start_cmd"] = found.start_cmd(JARVIS_PORT) or ""
-    cfg.setdefault("backup", {})["paths"] = [str(found.config_dir)]
     write_private(C.HOME / "config.json", json.dumps(cfg, indent=2) + "\n")
 
     if old and old["config"] != str(found.config_dir / "config.toml"):
         register.unregister(old["config"], old["rootfs"])  # OpenJarvis moved
     notes = register.register(found.config_dir / "config.toml",
-                              server_entry(found, token, port), found.rootfs)
+                              server_entry(token, port), found.rootfs)
     write_private(C.HOME / STATE, json.dumps({
         "config": str(found.config_dir / "config.toml"),
         "rootfs": str(found.rootfs) if found.rootfs else None,
         "start_cmd": found.start_cmd(JARVIS_PORT) or ""}))
+    bundle.build(C.HOME / "python")
+    inside = str(found.config_dir).startswith(str(C.TERMUX_FILES) + "/")
+    write_private(C.HOME / "for-root.json", json.dumps({
+        "token": token, "port": port, "backup": str(found.config_dir) if inside else ""}))
     for n in notes:
         print("  NOTE: " + n)
     if not cfg["watchdog"]["start_cmd"]:

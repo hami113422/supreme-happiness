@@ -25,7 +25,7 @@ class Protected(unittest.TestCase):
             self.refuses(caps.app_action, "freeze", p)
 
     def test_essential_app_permissions_cannot_be_revoked(self):
-        self.refuses(caps.grant_permission, "com.termux", "android.permission.WAKE_LOCK", False)
+        self.refuses(caps.grant_permission, "com.termux", "android.permission.CAMERA", False)
 
     def test_config_cannot_remove_builtin_protection(self):
         with cfg(protected=[]):
@@ -73,6 +73,17 @@ class Inputs(unittest.TestCase):
         with self.assertRaises(ValueError):
             caps.grant_permission("com.good.app", "android.permission.CAMERA\n")
 
+    def test_only_ordinary_app_permissions_can_be_granted(self):
+        for p in ("android.permission.WRITE_SECURE_SETTINGS", "android.permission.READ_LOGS", "CAMERA"):
+            with mock.patch.object(caps, "sh", return_value="") as sh, self.assertRaises(ValueError):
+                caps.grant_permission("com.good.app", p)
+            sh.assert_not_called()
+
+    def test_termux_cannot_be_given_more_permissions(self):
+        with mock.patch.object(caps, "sh", return_value="") as sh:
+            self.assertIn("refused", caps.grant_permission("com.termux", "android.permission.CAMERA"))
+        sh.assert_not_called()
+
     def test_screenshot_only_writes_pngs_under_sdcard(self):
         for p in ("/data/adb/x.png", "/sdcard/../data/x.png", "/sdcard/a.sh", "/sdcard/a.png\n"):
             with mock.patch.object(caps, "sh") as sh, self.assertRaises(ValueError):
@@ -80,9 +91,10 @@ class Inputs(unittest.TestCase):
             sh.assert_not_called()
 
     def test_clear_cache_does_not_follow_a_symlinked_cache_dir(self):
-        with mock.patch.object(caps, "sh", return_value="") as sh:
+        with mock.patch.object(caps, "sh", return_value="10150") as sh:
             caps.app_action("clear_cache", "com.good.app")
         self.assertIn("! -L", sh.call_args.args[0])
+        self.assertEqual(sh.call_args.kwargs["user"], 10150)   # and not as root
 
     def test_string_false_means_false(self):
         with mock.patch.object(caps, "set_toggle", return_value="x") as t:
@@ -123,13 +135,15 @@ class RootShell(unittest.TestCase):
 
 
 class Execution(unittest.TestCase):
-    def test_termux_libraries_do_not_leak_into_android_commands(self):
-        with mock.patch.dict(os.environ, {"LD_PRELOAD": "/x.so", "LD_LIBRARY_PATH": "/lib", "KEEP": "1"}):
+    def test_root_commands_never_use_termux_programs_or_libraries(self):
+        with mock.patch.dict(os.environ, {"LD_PRELOAD": "/x.so", "LD_LIBRARY_PATH": "/lib", "KEEP": "1",
+                                          "PATH": "/data/data/com.termux/files/usr/bin"}):
             e = root.clean_env()
         self.assertNotIn("LD_PRELOAD", e)
         self.assertNotIn("LD_LIBRARY_PATH", e)
         self.assertEqual(e["KEEP"], "1")
         self.assertTrue(e["PATH"].startswith("/system/bin:"))
+        self.assertNotIn("termux", e["PATH"])
 
     def test_failed_action_is_reported_as_an_error(self):
         with mock.patch.object(root, "run", return_value=(1, "", "Permission denied")):
@@ -187,10 +201,20 @@ class SentinelGuards(unittest.TestCase):
         self.m["cpu_governor"].assert_called_with("walt")
 
     def test_alerts_once_when_keeper_stops(self):
-        (C.HOME / "keeper.heartbeat").write_text("1")
-        os.utime(C.HOME / "keeper.heartbeat", (1, 1))
+        home = Path(tempfile.mkdtemp())
+        (home / ".jarvis-root").mkdir()
+        (home / ".jarvis-root/keeper.heartbeat").write_text("1")
+        os.utime(home / ".jarvis-root/keeper.heartbeat", (1, 1))
+        p = mock.patch.object(C, "TERMUX_HOME", home); p.start(); self.addCleanup(p.stop)
         self.t[0] += 1000
         self.s.rule_keeper(); self.s.rule_keeper()
+        self.assertEqual(self.m["notify"].call_count, 1)
+
+    def test_alerts_once_when_the_tool_server_is_not_ours(self):
+        (C.HOME / "mcp-token").write_text("tok")
+        with mock.patch.object(sentinel.ports, "state", return_value="other"):
+            for _ in range(5):
+                self.s.rule_tools()
         self.assertEqual(self.m["notify"].call_count, 1)
 
     def test_ipv6_mapped_loopback_is_not_exposed(self):
@@ -199,8 +223,7 @@ class SentinelGuards(unittest.TestCase):
             self.assertTrue(caps.listening_ports()[0]["loopback_only"])
 
     def test_events_from_both_writers_are_merged_in_order(self):
-        # Root and Termux write separate files: Android's SELinux blocks Termux
-        # from appending to a file that root created.
+        # The sentinel and the tool server are separate programs.
         with mock.patch.object(events, "WRITER", "sentinel"):
             events.log("info", "first")
         events.log("tool", "second")

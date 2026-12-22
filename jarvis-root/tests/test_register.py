@@ -100,6 +100,17 @@ class Register(Base):
         self.assertEqual(stat.S_IMODE(self.c.stat().st_mode), 0o600)
         self.assertEqual(stat.S_IMODE((self.d / R.OWN_FILE).stat().st_mode), 0o600)
 
+    def test_files_holding_the_token_become_private(self):
+        entry = {"name": "jarvis-root", "url": "http://127.0.0.1:1/mcp", "token": "t"}
+        self.c.write_text(f"[tools.mcp]\nservers = {json.dumps(json.dumps([HA]))}\n"); self.c.chmod(0o644)
+        R.register(self.c, entry)
+        self.assertEqual(stat.S_IMODE(self.c.stat().st_mode), 0o600)
+        d = self.d / "two"; d.mkdir()
+        (d / "mine.json").write_text("[]"); (d / "mine.json").chmod(0o644)
+        (d / "config.toml").write_text('[tools.mcp]\nservers = "mine.json"\n')
+        R.register(d / "config.toml", entry)
+        self.assertEqual(stat.S_IMODE((d / "mine.json").stat().st_mode), 0o600)
+
     def test_symlinked_config_stays_a_symlink(self):
         (self.d / "real.toml").write_text("[a]\nb=1\n")
         self.c.symlink_to(self.d / "real.toml")

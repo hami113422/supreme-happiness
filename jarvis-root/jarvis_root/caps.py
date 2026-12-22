@@ -23,6 +23,17 @@ PROTECTED = {
 # These also cover everything below them, such as com.termux.boot.
 PROTECTED_TREES = ("com.termux", "com.openjarvis", "com.android.systemui", "com.android.phone", "com.android.server",
                    "com.android.providers", "com.android.networkstack", "com.google.android.networkstack")
+# The permissions Android itself asks the user about. Others, such as
+# WRITE_SECURE_SETTINGS, would let an app change the phone behind the user's back.
+GRANTABLE = {"android.permission." + p for p in """
+    ACCEPT_HANDOVER ACCESS_BACKGROUND_LOCATION ACCESS_COARSE_LOCATION ACCESS_FINE_LOCATION
+    ACCESS_MEDIA_LOCATION ACTIVITY_RECOGNITION ANSWER_PHONE_CALLS BLUETOOTH_ADVERTISE
+    BLUETOOTH_CONNECT BLUETOOTH_SCAN BODY_SENSORS CALL_PHONE CAMERA GET_ACCOUNTS
+    NEARBY_WIFI_DEVICES POST_NOTIFICATIONS PROCESS_OUTGOING_CALLS READ_CALENDAR READ_CALL_LOG
+    READ_CONTACTS READ_EXTERNAL_STORAGE READ_MEDIA_AUDIO READ_MEDIA_IMAGES READ_MEDIA_VIDEO
+    READ_PHONE_NUMBERS READ_PHONE_STATE READ_SMS RECEIVE_MMS RECEIVE_SMS RECORD_AUDIO SEND_SMS
+    UWB_RANGING WRITE_CALENDAR WRITE_CALL_LOG WRITE_CONTACTS WRITE_EXTERNAL_STORAGE""".split()}
+SHELL_UID = 2000  # the user that "adb shell" runs as
 FIRST_APP_UID = 10000  # Android gives lower ids to the system itself
 
 # ---------------------------------------------------------------- telemetry
@@ -166,20 +177,27 @@ def app_action(action: str, package: str) -> str:
         "freeze": f"pm disable-user --user 0 {q(p)}",
         "unfreeze": f"pm enable {q(p)}",
         "launch": f"monkey -p {q(p)} -c android.intent.category.LAUNCHER 1",
-        # An app could swap its cache folder for a link to somewhere else, so skip links.
         "clear_cache": f"for d in /data/data/{p}/cache /data/data/{p}/code_cache; do "
                        f"if [ -d $d ] && [ ! -L $d ]; then rm -rf $d/*; fi; done",
         "info": f"dumpsys package {q(p)} | grep -E 'versionName|firstInstallTime|lastUpdateTime|enabled=' | head -8",
     }
     if action not in cmds:
         return f"unknown action {action}; choose {sorted(cmds)}"
-    return sh(cmds[action], timeout=30, check=True) or "ok"
+    user = None
+    if action == "clear_cache":
+        # Delete as the app itself, not as root. If the app swaps its cache folder
+        # for a link to somewhere else, it can only lose its own files.
+        owner = sh(f"stat -c %u /data/data/{p}")
+        if not owner.isdigit() or int(owner) < FIRST_APP_UID:
+            return f"no app data found for {p}"
+        user = int(owner)
+    return sh(cmds[action], timeout=30, check=True, user=user) or "ok"
 
 def grant_permission(package: str, permission: str, grant: bool = True) -> str:
     p = _pkg(package)
-    if not re.fullmatch(r"[A-Za-z0-9_.]+", permission):
-        raise ValueError(f"invalid permission name: {permission!r}")
-    if not grant and is_protected(p):
+    if permission not in GRANTABLE:
+        raise ValueError(f"not an ordinary app permission: {permission!r}")
+    if is_protected(p):
         return f"refused: {p} is protected"
     return sh(f"pm {'grant' if grant else 'revoke'} {q(p)} {q(permission)}", check=True) or "ok"
 
@@ -282,18 +300,18 @@ def security_audit() -> dict:
 # ---------------------------------------------------------------- outputs
 
 def notify(title: str, text: str, tag: str = "jarvis") -> str:
-    post = f"cmd notification post -S bigtext -t {q(title)} {q(tag)} {q(text)}"
-    # Some Android versions only accept this from the shell user (2000).
-    sh(f"su 2000 -c {q(post)} 2>/dev/null || {post}", check=True)
+    # Android expects this from the shell user. No shell is involved, so the text can't be run.
+    sh(["cmd", "notification", "post", "-S", "bigtext", "-t", str(title), tag, str(text)],
+       check=True, user=SHELL_UID)
     return f"{title}: {text}"
 
 def speak(text: str) -> str:
     tts = C.TERMUX_FILES / "usr/bin/termux-tts-speak"
     if not tts.exists():
         return "termux-tts-speak not installed (pkg install termux-api, plus the Termux:API app)"
-    # Termux:API only answers Termux itself, so step down from root to its user id.
-    speak_cmd = f"PATH={C.TERMUX_FILES}/usr/bin:$PATH {tts} {q(text)}"
-    sh(f"su {termux_uid()} -c {q(speak_cmd)}", timeout=60, check=True)
+    # This program belongs to Termux, so run it as Termux and never as root.
+    sh([str(tts), "--", str(text)], timeout=60, check=True, user=termux_uid(),
+       env={"PATH": f"{C.TERMUX_FILES}/usr/bin", "PREFIX": f"{C.TERMUX_FILES}/usr", "HOME": str(C.TERMUX_HOME)})
     return "spoken"
 
 def screenshot(path: str = "") -> str:
@@ -331,7 +349,7 @@ def backup_now() -> str:
 def root_shell(cmd: str, timeout: int = 30) -> str:
     cfg = C.load()
     if cfg["allow_root_shell"] is not True:
-        return "root_shell disabled. Set \"allow_root_shell\": true in ~/.jarvis-root/config.json to enable."
+        return "root_shell disabled. Set \"allow_root_shell\": true in the root settings (rootctl config) to enable."
     low = cmd.lower()
     for bad in cfg["shell_denylist"]:
         if bad in low:

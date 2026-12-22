@@ -139,12 +139,12 @@ class _Config:
             raise RegisterError("config.toml is laid out in a way this installer cannot edit safely")
         return new
 
-    def save(self, text):
+    def save(self, text, mode=None):
         if text == self.text:
             return
         if self.exists and not self.backup.exists() and MARK not in self.text:
             shutil.copy2(self.path, self.backup)
-        _write(self.path, text)
+        _write(self.path, text, mode)
 
 
 def _json(servers):
@@ -164,8 +164,8 @@ def register(config, entry, rootfs=None, dry_run=False):
         changed, target, text = True, c.path.parent / OWN_FILE, c.with_servers(OWN_FILE)
     if not dry_run:
         if changed:
-            _write(target, _json(servers), 0o600 if target.name == OWN_FILE else None)
-        c.save(text)
+            _write(target, _json(servers), 0o600)
+        c.save(text, 0o600 if entry.get("token") and target is None else None)
     return _notes(c.data)
 
 

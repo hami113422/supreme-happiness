@@ -1,0 +1,46 @@
+#!/system/bin/sh
+# Controls the root side. Run as root: sh /data/adb/jarvis-root/rootctl
+ADB=${JARVIS_ADB_DIR:-/data/adb}
+BASE=$ADB/jarvis-root
+SERVICE=$ADB/service.d/99-jarvis-root.sh
+
+stop_all() {
+  # The [brackets] stop each pattern from matching the command that searches for it.
+  pkill -f '99-jarvis-root[.]sh'
+  pkill -f 'jarvis-root/app/run[.]py s'
+  # The sentinel puts battery saver and CPU speed back before it exits. Give it time.
+  for _ in 1 2 3 4 5 6 7 8 9 10; do
+    pgrep -f 'jarvis-root/app/run[.]py s' >/dev/null || break
+    sleep 1
+  done
+}
+
+[ "$(id -u)" = 0 ] || { echo "Run this as root." >&2; exit 1; }
+case "${1:-}" in
+  status) sh "$BASE/run" status ;;
+  events) sh "$BASE/run" events ;;
+  logs) tail -n 50 "$BASE"/state/*.log ;;
+  start)
+    rm -f "$BASE/state/PAUSED"
+    if ! pgrep -f '99-jarvis-root[.]sh' >/dev/null; then
+      setsid nohup sh "$SERVICE" >/dev/null 2>&1 </dev/null &
+    fi ;;
+  stop)
+    touch "$BASE/state/PAUSED"
+    stop_all
+    echo "Stopped, also after a restart of the phone, until: rootctl start" ;;
+  kill) stop_all ;;
+  config) echo "Edit $BASE/state/config.json as root. Changes apply within a minute."
+          cat "$BASE/state/config.json" ;;
+  uninstall)
+    stop_all
+    rm -f "$SERVICE"
+    if [ "${2:-}" = "--purge" ]; then
+      rm -rf "${BASE:?}"
+      echo "Removed everything."
+    else
+      rm -rf "${BASE:?}/app" "${BASE:?}/python" "${BASE:?}/run" "${BASE:?}/new"
+      echo "Removed. Settings and backups are still in $BASE (--purge deletes them)."
+    fi ;;
+  *) echo "usage: rootctl status | start | stop | events | logs | config | uninstall [--purge]"; exit 2 ;;
+esac

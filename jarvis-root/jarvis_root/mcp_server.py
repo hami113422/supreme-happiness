@@ -1,9 +1,8 @@
 """MCP server that gives OpenJarvis the root tools. Standard library only.
 
-Two transports, both supported by OpenJarvis's [tools.mcp] settings:
-  stdio  OpenJarvis starts this program itself (plain Termux).
-  http   The keeper runs it on 127.0.0.1 with a secret token, for when OpenJarvis
-         lives in a Linux environment that cannot reach the phone's real `su`.
+Runs as root, started at boot. OpenJarvis connects to it over HTTP, through its
+[tools.mcp] settings. Three things keep other apps out: it listens only on
+127.0.0.1, it hangs up on callers that aren't Termux or root, and it needs a token.
 """
 import hmac
 import json
@@ -140,7 +139,7 @@ def handle_text(text):
                 "error": {"code": -32603, "message": f"{type(e).__name__}: {e}"}}
 
 
-def make_http_server(token, port):
+def make_http_server(token, port, allowed_uids):
     if not token:
         raise ValueError("refusing to serve root tools without a token")
     expected = f"Bearer {token}".encode()
@@ -163,7 +162,6 @@ def make_http_server(token, port):
             self.reply(200, ports.proof(token, nonce).encode())
 
         def do_POST(self):
-            # Every app on the phone can reach 127.0.0.1, so the token is the lock.
             given = self.headers.get("Authorization", "").encode("utf-8", "replace")
             if not hmac.compare_digest(given, expected):
                 self.close_connection = True
@@ -180,20 +178,24 @@ def make_http_server(token, port):
         def log_message(self, *args):
             pass
 
-    return ThreadingHTTPServer(("127.0.0.1", port), Handler)
+    class Server(ThreadingHTTPServer):
+        daemon_threads = True
+
+        def verify_request(self, request, client_address):
+            # Runs before any of the request is read.
+            return ports.peer_uid(client_address[1], self.server_port) in self.allowed_uids
+
+        def handle_error(self, request, client_address):
+            pass  # a caller that hangs up early is not worth a stack trace
+
+    server = Server(("127.0.0.1", port), Handler)
+    server.allowed_uids = set(allowed_uids)
+    return server
 
 
 def main():
-    if "--http" in sys.argv[1:]:
-        token = (config.HOME / "mcp-token").read_text().strip()
-        make_http_server(token, int(config.load()["mcp"]["port"])).serve_forever()
-        return
-    for line in sys.stdin:
-        if line.strip():
-            res = handle_text(line)
-            if res is not None:
-                print(json.dumps(res), flush=True)
-
-
-if __name__ == "__main__":
-    main()
+    uid = caps.termux_uid()
+    if not uid and uid != 0:
+        sys.exit("Termux is not available yet")
+    token = (config.HOME / "mcp-token").read_text().strip()
+    make_http_server(token, int(config.load()["mcp"]["port"]), {0, uid}).serve_forever()

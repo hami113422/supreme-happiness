@@ -1,4 +1,9 @@
-"""Settings: the defaults below, merged with ~/.jarvis-root/config.json."""
+"""Settings: the defaults below, merged with config.json.
+
+There are two config.json files. The root side reads only its own, in
+/data/adb/jarvis-root/state, so nothing in Termux can loosen the safety limits.
+The Termux side reads ~/.jarvis-root/config.json for the port and the watchdog.
+"""
 import copy
 import json
 import os
@@ -29,9 +34,7 @@ DEFAULTS = {
         "process_match": "jarvis serve",
         "start_cmd": "",  # filled in by the installer; empty means never start it
     },
-    # "stdio": OpenJarvis starts the tool server itself (plain Termux).
-    # "http": the keeper runs it, for OpenJarvis inside a Linux environment.
-    "mcp": {"transport": "stdio", "port": 8765},
+    "mcp": {"port": 8765},
     # Extra app or process names to protect, on top of the built-in list in caps.py.
     "protected": [],
     # Lets the AI run any root command. Off unless this is exactly true.

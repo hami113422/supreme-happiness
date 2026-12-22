@@ -14,7 +14,7 @@ class Keep(unittest.TestCase):
         self.cfg = copy.deepcopy(C.DEFAULTS)
         self.cfg["watchdog"]["start_cmd"] = "jarvis serve"
         p = mock.patch.object(C, "load", side_effect=lambda: self.cfg); p.start(); self.addCleanup(p.stop)
-        p = mock.patch.object(keeper.caps, "notify"); self.notify = p.start(); self.addCleanup(p.stop)
+        p = mock.patch.object(keeper.client, "notify"); self.notify = p.start(); self.addCleanup(p.stop)
         self.k = keeper.Keeper(now=lambda: self.t, spawn=lambda cmd, log: self.started.append(cmd),
                                processes=lambda: self.procs, port_state=lambda port, token: self.port)
         self.port = "ours"
@@ -50,24 +50,25 @@ class Keep(unittest.TestCase):
         self.k.tick()
         self.assertEqual(self.started, [])
 
-    def test_http_tool_server_comes_up_before_openjarvis(self):
+    def test_waits_for_the_tool_server_before_starting_openjarvis(self):
         # OpenJarvis only looks for tools once, when it starts.
-        self.cfg["mcp"]["transport"] = "http"
         self.port = "free"
-        self.k.tick()
-        self.assertEqual(len(self.started), 1)
-        self.assertIn("jarvis_root.mcp_server", str(self.started[0]))
+        self.ticks(60)
+        self.assertEqual(self.started, [])
         self.port = "ours"
         self.k.tick()
-        self.assertEqual(self.started[1], "jarvis serve")
+        self.assertEqual(self.started, ["jarvis serve"])
+
+    def test_starts_openjarvis_anyway_if_the_tool_server_never_comes(self):
+        self.port = "free"
+        self.ticks(150)
+        self.assertEqual(self.started, ["jarvis serve"])
 
     def test_another_app_on_the_port_stops_openjarvis_being_started(self):
         # OpenJarvis would send the root token to whatever answers there.
-        self.cfg["mcp"]["transport"] = "http"
         self.port = "other"
         self.ticks(600)
         self.assertEqual(self.started, [])
-        self.notify.assert_called_once()
 
     def test_writes_heartbeat(self):
         self.k.tick()

@@ -1,40 +1,27 @@
 #!/data/data/com.termux/files/usr/bin/sh
-# Control jarvis-root. Run without arguments for help.
+# Controls the Termux side. Needs no root. Run without arguments for help.
 H=$HOME/.jarvis-root
 APP=$HOME/jarvis-root
-SERVICE=${JARVIS_ADB_DIR:-/data/adb}/service.d/99-jarvis-root.sh
 export JARVIS_ROOT_HOME="$H" PYTHONPATH="$APP" PYTHONDONTWRITEBYTECODE=1
 export TERMUX_FILES="${TERMUX_FILES:-/data/data/com.termux/files}"
 
-# The [brackets] stop each pattern from matching the command that searches for it.
-sentinel_up() { su -c "pgrep -f '[-]m jarvis_root[.]sentinel'" >/dev/null 2>&1; }
-supervisor_up() { su -c "pgrep -f '[9]9-jarvis-root[.]sh'" >/dev/null 2>&1; }
-
 case "${1:-}" in
   status)
-    python -c 'import json; from jarvis_root import caps; print(json.dumps(caps.system_status(), indent=1))'
-    if sentinel_up; then echo "sentinel: running"; else echo "sentinel: not running"; fi
+    python -m jarvis_root.ctl status
     if pgrep -f '[-]m jarvis_root[.]keeper' >/dev/null; then echo "keeper: running"; else echo "keeper: not running"; fi
     if [ -f "$H/DISABLED" ]; then echo "paused (jarvisctl start resumes)"; fi ;;
   start)
-    su -c "rm -f '$H/DISABLED'"
-    supervisor_up || su -c "nohup '$SERVICE' >/dev/null 2>&1 &"
+    rm -f "$H/DISABLED"
     nohup python -m jarvis_root.keeper >> "$H/keeper.log" 2>&1 &
-    echo "started" ;;
+    echo "keeper started" ;;
   stop)
     touch "$H/DISABLED"
-    su -c "pkill -f '[-]m jarvis_root[.]sentinel'"
-    echo "paused: no checks, and OpenJarvis won't be restarted" ;;
-  restart)
-    su -c "pkill -f '[-]m jarvis_root[.]sentinel'"
-    echo "the sentinel will be back within a minute" ;;
-  events)
-    python -c 'import sys; from jarvis_root import events
-for e in events.recent(int(sys.argv[1])): print(e["ts"][:19], e["kind"], e["msg"])' "${2:-30}" ;;
+    echo "OpenJarvis won't be restarted until: jarvisctl start" ;;
+  events) python -m jarvis_root.ctl events "${2:-30}" ;;
   logs) tail -n "${2:-50}" "$H"/*.log ;;
   config) "${EDITOR:-nano}" "$H/config.json" ;;
   defaults) python -c 'import json; from jarvis_root.config import DEFAULTS; print(json.dumps(DEFAULTS, indent=2))' ;;
   uninstall) shift; exec bash "$APP/uninstall.sh" "$@" ;;
-  *) echo "usage: jarvisctl status | start | stop | restart | events [n] | logs [n] | config | defaults | uninstall [--purge]"
+  *) echo "usage: jarvisctl status | start | stop | events [n] | logs [n] | config | defaults | uninstall [--purge]"
      exit 2 ;;
 esac

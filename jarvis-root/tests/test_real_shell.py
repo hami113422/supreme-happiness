@@ -9,7 +9,7 @@ from jarvis_root import caps, config as C, root
 
 class RealShell(unittest.TestCase):
     def setUp(self):
-        p = mock.patch.object(root, "_argv", side_effect=lambda cmd: ["sh", "-c", cmd])
+        p = mock.patch.multiple(root, SHELL="/bin/sh", SYSTEM_PATH="/usr/local/bin:/usr/bin:/bin")
         p.start(); self.addCleanup(p.stop)
         self.d = Path(tempfile.mkdtemp())
 
@@ -51,11 +51,20 @@ class RealShell(unittest.TestCase):
             self.assertEqual(caps.kill_process(p.pid), f"killed {p.pid} (sleep 30)")
         self.assertEqual(p.wait(5), -9)
 
-    def test_quotes_in_a_notification_are_text_not_commands(self):
-        mark = self.d / "pwned"
-        with self.assertRaises(root.RootError):   # there is no Android `cmd` here
-            caps.notify(f"'; touch {mark}; '", f"$(touch {mark})`touch {mark}`")
-        self.assertFalse(mark.exists())
+    def test_notification_text_never_reaches_a_shell(self):
+        with mock.patch.object(root, "run", return_value=(0, "", "")) as run:
+            caps.notify("'; reboot; '", "$(reboot)")
+        argv = run.call_args.args[0]
+        self.assertIsInstance(argv, list)
+        self.assertIn("$(reboot)", argv)
+
+    def test_failing_command_list_is_an_error(self):
+        with self.assertRaises(root.RootError):
+            root.sh(["false"], check=True)
+
+    @unittest.skipUnless(os.getuid() == 0, "needs root")
+    def test_steps_down_to_another_user(self):
+        self.assertEqual(root.sh("id -u; id -g; id -G", user=2000).split(), ["2000"] * 3)
 
 
 if __name__ == "__main__":

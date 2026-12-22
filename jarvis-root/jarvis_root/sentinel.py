@@ -7,21 +7,21 @@
   apps     alerts on newly installed apps
   ports    alerts on new TCP ports open to the network
   backup   nightly backup
+  tools    alerts when the tool server is down or another app has its port
   keeper   alerts when the Termux-side keeper, which restarts OpenJarvis, is gone
 
 Every threshold is in config.json. Cooldowns stop rules from repeating too often.
 """
 import os
 import signal
-import sys
 import time
 from datetime import datetime
 
-from . import caps, config as C, events
+from . import caps, config as C, events, ports
 from .root import RootError
 
 COOLDOWN = {"battery_crit": 1800, "thermal": 300, "thermal_crit": 600, "memory": 600,
-            "storage": 3600, "keeper": 6 * 3600}
+            "storage": 3600, "keeper": 6 * 3600, "tools": 6 * 3600}
 KEEPER_SILENT = 300  # seconds without a heartbeat before the keeper counts as gone
 
 
@@ -33,6 +33,7 @@ class Sentinel:
         self.state.setdefault("last", {})
         self.started = now()
         self.config_error = None
+        self.tools_missed = 0
 
     # ------------------------------------------------------------ helpers
     def ready(self, key):
@@ -152,7 +153,7 @@ class Sentinel:
 
     def rule_keeper(self):
         try:
-            seen = (C.HOME / "keeper.heartbeat").stat().st_mtime
+            seen = (C.TERMUX_HOME / ".jarvis-root/keeper.heartbeat").lstat().st_mtime
         except OSError:
             return  # never started, so there is nothing to miss
         now = self.now()
@@ -160,6 +161,15 @@ class Sentinel:
             self.mark("keeper")
             self.alert("Keeper stopped", "OpenJarvis won't be restarted if it stops. "
                                          "Open Termux and run: jarvisctl start")
+
+    def rule_tools(self):
+        port = int(self.cfg["mcp"]["port"])
+        state = ports.state(port, (C.HOME / "mcp-token").read_text().strip())
+        self.tools_missed = 0 if state == "ours" else self.tools_missed + 1
+        if self.tools_missed >= 3 and self.ready("tools"):  # give it time to start
+            self.mark("tools")
+            why = f"Another app is using port {port}" if state == "other" else "The tool server is not running"
+            self.alert("Root tools are off", f"{why}. Running the installer again fixes most causes.")
 
     def release(self):
         """Undo temporary changes, so stopping never leaves the phone slow or in battery saver."""
@@ -185,7 +195,7 @@ class Sentinel:
                  ("memory", lambda: self.rule_memory(caps.memory())),
                  ("storage", lambda: self.rule_storage(caps.storage())),
                  ("apps", self.rule_apps), ("ports", self.rule_ports),
-                 ("backup", self.rule_backup), ("keeper", self.rule_keeper)]
+                 ("backup", self.rule_backup), ("tools", self.rule_tools), ("keeper", self.rule_keeper)]
         for name, fn in steps:
             try:
                 fn()
@@ -215,11 +225,4 @@ class Sentinel:
 
 def main():
     events.WRITER = "sentinel"
-    if len(sys.argv) > 1 and sys.argv[1] == "once":
-        Sentinel().tick()
-        print("tick done")
-    else:
-        Sentinel().run()
-
-if __name__ == "__main__":
-    main()
+    Sentinel().run()

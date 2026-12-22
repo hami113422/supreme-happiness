@@ -1,20 +1,17 @@
 """Keeps OpenJarvis running. Runs as the normal Termux user, never as root.
 
-If root started OpenJarvis, the files it created would carry the wrong SELinux
-label and OpenJarvis could not write to them the next time it ran normally.
-So the root sentinel watches the phone, and this small loop restarts OpenJarvis.
+Root never starts OpenJarvis. The files it created would carry the wrong SELinux
+label, and OpenJarvis could not write to them the next time it ran normally.
 """
 import fcntl
 import os
 import subprocess
-import sys
 import time
 
-from . import caps, config as C, events, ports
-from .root import RootError
+from . import client, config as C, events, ports
 
-EVERY = 15  # seconds
-MCP_CMD = [sys.executable, "-m", "jarvis_root.mcp_server", "--http"]
+EVERY = 15            # seconds between checks
+WAIT_FOR_TOOLS = 120  # how long OpenJarvis waits for the root tool server at startup
 
 
 def spawn(cmd, log):
@@ -61,37 +58,30 @@ class Backoff:
 class Keeper:
     def __init__(self, now=time.time, spawn=spawn, processes=processes, port_state=ports.state):
         self.now, self.spawn, self.processes, self.port_state = now, spawn, processes, port_state
-        self.jarvis, self.mcp = Backoff(), Backoff()
+        self.jarvis = Backoff()
+        self.began = now()
         self.children = []
         self.port_taken = False
-
-    def start(self, cmd, log):
-        self.children.append(self.spawn(cmd, log))
 
     def tick(self):
         cfg = C.load()
         (C.HOME / "keeper.heartbeat").write_text(str(int(self.now())))
         self.children = [c for c in self.children if c is not None and c.poll() is None]
-        if cfg["mcp"]["transport"] == "http" and not self.keep_tools_up(cfg["mcp"]["port"]):
-            return  # OpenJarvis looks for tools only as it starts, so they come first
-        self.keep_jarvis_up(cfg)
+        if self.may_start_jarvis(int(cfg["mcp"]["port"])):
+            self.keep_jarvis_up(cfg)
 
-    def keep_tools_up(self, port):
-        state = self.port_state(int(port), (C.HOME / "mcp-token").read_text().strip())
-        if state == "ours":
-            self.mcp.healthy(self.now())
-            self.port_taken = False
-            return True
+    def may_start_jarvis(self, port):
+        state = self.port_state(port, (C.HOME / "mcp-token").read_text().strip())
         if state == "other":
+            # OpenJarvis would send the root token to that app.
             if not self.port_taken:  # say it once, not every 15 seconds
-                self.port_taken = True
-                self.alert(f"Another app is using port {port}, so the root tools are off and I won't start "
-                           "OpenJarvis. In Termux, run: bash ~/jarvis-root/install.sh")
+                events.log("error", f"another app is using port {port}, so OpenJarvis won't be started. "
+                                    "Run the installer again to move to a free port.")
+            self.port_taken = True
             return False
-        if self.mcp.may_start(self.now()):
-            self.start(MCP_CMD, "mcp.log")
-            events.log("action", "started the root tool server")
-        return False
+        self.port_taken = False
+        # OpenJarvis looks for tools only as it starts, so let them come up first.
+        return state == "ours" or self.now() - self.began >= WAIT_FOR_TOOLS
 
     def keep_jarvis_up(self, cfg):
         w = cfg["watchdog"]
@@ -100,16 +90,13 @@ class Keeper:
         if any(w["process_match"] in p for p in self.processes()):
             self.jarvis.healthy(self.now())
         elif self.jarvis.may_start(self.now()):
-            self.start(w["start_cmd"], "jarvis.log")
-            self.alert("OpenJarvis was not running, so I started it")
-
-    def alert(self, text):
-        events.log("action", text)
-        if C.load()["notify"]:
-            try:
-                caps.notify("Jarvis", text)
-            except RootError as e:
-                events.log("error", f"notification failed: {e}")
+            self.children.append(self.spawn(w["start_cmd"], "jarvis.log"))
+            events.log("action", "OpenJarvis was not running, started it")
+            if cfg["notify"]:
+                try:
+                    client.notify("Jarvis", "OpenJarvis was not running, so I started it")
+                except (OSError, client.ToolError) as e:
+                    events.log("error", f"notification failed: {e}")
 
 
 def main():

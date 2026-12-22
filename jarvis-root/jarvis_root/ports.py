@@ -1,4 +1,4 @@
-"""Tell our tool server apart from another app on the same port.
+"""Who is on the other end of a local connection, in both directions.
 
 Any app can listen on 127.0.0.1, and OpenJarvis sends the token to whatever answers.
 So we ask the server to prove it knows the token, without sending the token itself.
@@ -8,6 +8,28 @@ import hmac
 import http.client
 import secrets
 import socket
+
+
+def find_uid(table, client_port, server_port):
+    """The app id that owns the client end, from the text of /proc/net/tcp or tcp6."""
+    for line in table.splitlines():
+        f = line.split()
+        if len(f) > 7 and f[3] == "01" and f[7].isdigit():  # 01 = connected
+            if [int(a.rsplit(":", 1)[1], 16) for a in f[1:3]] == [client_port, server_port]:
+                return int(f[7])
+    return None
+
+
+def peer_uid(client_port, server_port):
+    for name in ("/proc/net/tcp", "/proc/net/tcp6"):
+        try:
+            with open(name) as fh:
+                uid = find_uid(fh.read(), client_port, server_port)
+        except OSError:
+            continue
+        if uid is not None:
+            return uid
+    return None
 
 
 def proof(token, nonce):

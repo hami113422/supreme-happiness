@@ -1,20 +1,15 @@
-import json, os, subprocess, sys, tempfile, unittest
+import json, os, sys, tempfile, unittest
 from unittest import mock
 from pathlib import Path
 
 os.environ.setdefault("JARVIS_ROOT_HOME", tempfile.mkdtemp())
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from jarvis_root import caps, events, sentinel, config as C
+from jarvis_root import caps, events, mcp_server, sentinel, config as C
 
-ROOT = str(Path(__file__).resolve().parents[1])
 
 class MCPProtocol(unittest.TestCase):
     def rpc(self, msgs):
-        inp = "\n".join(json.dumps(m) for m in msgs) + "\n"
-        out = subprocess.run([sys.executable, "-m", "jarvis_root.mcp_server"], input=inp,
-                             capture_output=True, text=True, cwd=ROOT,
-                             env={**os.environ, "PYTHONPATH": ROOT}).stdout
-        return [json.loads(l) for l in out.splitlines()]
+        return [r for r in (mcp_server.handle_text(json.dumps(m)) for m in msgs) if r is not None]
 
     def test_handshake_list_call(self):
         r = self.rpc([
@@ -125,7 +120,8 @@ class SentinelRules(unittest.TestCase):
              mock.patch.object(caps, "storage", return_value={"free_gb": 50}), \
              mock.patch.object(caps, "list_packages", return_value=[]), \
              mock.patch.object(caps, "listening_ports", return_value=[]), \
-             mock.patch.object(self.s, "rule_backup"):
+             mock.patch.object(self.s, "rule_backup"), \
+             mock.patch.object(self.s, "rule_tools"):
             self.s.tick()
         self.m["drop_caches"].assert_called_once()               # memory rule still ran
         self.assertIn("heartbeat", events.load_state())

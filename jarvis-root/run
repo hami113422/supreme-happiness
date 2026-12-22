@@ -1,0 +1,7 @@
+#!/system/bin/sh
+# Runs the root side with its own private copy of Python.
+D=$(cd "$(dirname "$0")" && pwd)
+unset LD_PRELOAD
+export HOME=/ TERMUX_FILES="${TERMUX_FILES:-/data/data/com.termux/files}"
+export JARVIS_ROOT_HOME="${JARVIS_STATE:-$D/state}" LD_LIBRARY_PATH="$D/python/lib"
+exec "$D/python/bin/python3" -I -B "$D/app/run.py" "$@"
