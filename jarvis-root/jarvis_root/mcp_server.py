@@ -1,14 +1,28 @@
-"""Minimal stdio MCP server (JSON-RPC 2.0, newline-delimited) exposing root
-capabilities to OpenJarvis. No third-party dependencies.
+"""MCP server that gives OpenJarvis the root tools. Standard library only.
 
-Register in ~/.openjarvis/config.toml:
-  [tools.mcp]
-  enabled = true
-  servers = "mcp-servers.json"
+Two transports, both supported by OpenJarvis's [tools.mcp] settings:
+  stdio  OpenJarvis starts this program itself (plain Termux).
+  http   The keeper runs it on 127.0.0.1 with a secret token, for when OpenJarvis
+         lives in a Linux environment that cannot reach the phone's real `su`.
 """
-import json, sys, traceback
+import hmac
+import json
+import sys
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
-from . import caps, events, __version__
+from . import __version__, caps, config, events
+
+
+def as_bool(v):
+    """Small models often send "false" as text, which Python would treat as true."""
+    if isinstance(v, str):
+        if v.strip().lower() in ("true", "1", "yes", "on"):
+            return True
+        if v.strip().lower() in ("false", "0", "no", "off"):
+            return False
+        raise ValueError(f"expected true or false, got {v!r}")
+    return bool(v)
+
 
 S = lambda **props: {"type": "object", "properties": props}
 STR = lambda d: {"type": "string", "description": d}
@@ -24,7 +38,7 @@ TOOLS = {
     "kill_process": ("Kill a process by PID (system-critical processes are refused).",
                      S(pid=INT("process id")), ["pid"], lambda a: caps.kill_process(a["pid"])),
     "list_apps": ("List installed packages.", S(third_party_only=BOOL("default true")), [],
-                  lambda a: caps.list_packages(a.get("third_party_only", True))),
+                  lambda a: caps.list_packages(as_bool(a.get("third_party_only", True)))),
     "app_control": ("Control an app: force_stop, freeze, unfreeze, launch, clear_cache, info.",
                     S(action=STR("force_stop|freeze|unfreeze|launch|clear_cache|info"),
                       package=STR("e.g. com.spotify.music")), ["action", "package"],
@@ -32,10 +46,10 @@ TOOLS = {
     "app_permission": ("Grant or revoke a runtime permission for an app.",
                        S(package=STR("package"), permission=STR("e.g. android.permission.CAMERA"),
                          grant=BOOL("true=grant false=revoke")), ["package", "permission"],
-                       lambda a: caps.grant_permission(a["package"], a["permission"], a.get("grant", True))),
+                       lambda a: caps.grant_permission(a["package"], a["permission"], as_bool(a.get("grant", True)))),
     "toggle": ("Switch a radio/mode: wifi, bluetooth, mobile_data, airplane, battery_saver, location, dnd, stay_awake.",
                S(name=STR("toggle name"), on=BOOL("true to enable")), ["name", "on"],
-               lambda a: caps.set_toggle(a["name"], bool(a["on"]))),
+               lambda a: caps.set_toggle(a["name"], as_bool(a["on"]))),
     "brightness": ("Set screen brightness 1-255.", S(level=INT("1-255")), ["level"],
                    lambda a: caps.set_brightness(a["level"])),
     "cpu_governor": ("Read or set CPU governor (e.g. powersave, schedutil, performance).",
@@ -55,7 +69,7 @@ TOOLS = {
     "logcat": ("Recent warning/error system log lines, optionally filtered.",
                S(filter=STR("text filter"), lines=INT("10-1000")), [],
                lambda a: caps.logcat(a.get("filter", ""), a.get("lines", 100))),
-    "backup_now": ("Back up Jarvis data to /sdcard/JarvisBackups (rotated).", S(), [],
+    "backup_now": ("Back up OpenJarvis data to private root-only storage (keeps the newest few).", S(), [],
                    lambda a: caps.backup_now()),
     "notify": ("Post a phone notification.", S(title=STR("title"), text=STR("body")), ["title", "text"],
                lambda a: caps.notify(a["title"], a["text"])),
@@ -88,6 +102,7 @@ def call_tool(name, args):
         events.log("tool", name, args=args)
         return {"content": [{"type": "text", "text": text}], "isError": False}
     except Exception as e:
+        events.log("tool_error", f"{name}: {type(e).__name__}: {e}", args=args)
         return {"content": [{"type": "text", "text": f"{type(e).__name__}: {e}"}], "isError": True}
 
 
@@ -110,20 +125,68 @@ def handle(msg):
     return {"jsonrpc": "2.0", "id": mid, "result": result}
 
 
+def handle_text(text):
+    """One JSON-RPC message in, one reply out, or None for a notification."""
+    try:
+        msg = json.loads(text)
+        if not isinstance(msg, dict):
+            raise ValueError("expected a JSON object")
+    except ValueError as e:
+        return {"jsonrpc": "2.0", "id": None, "error": {"code": -32700, "message": f"parse error: {e}"}}
+    try:
+        return handle(msg)
+    except Exception as e:
+        return {"jsonrpc": "2.0", "id": msg.get("id"),
+                "error": {"code": -32603, "message": f"{type(e).__name__}: {e}"}}
+
+
+def make_http_server(token, port):
+    if not token:
+        raise ValueError("refusing to serve root tools without a token")
+    expected = f"Bearer {token}".encode()
+
+    class Handler(BaseHTTPRequestHandler):
+        timeout = 30
+
+        def reply(self, code, body=b""):
+            self.send_response(code)
+            if body:
+                self.send_header("Content-Type", "application/json")
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+
+        def do_POST(self):
+            # Every app on the phone can reach 127.0.0.1, so the token is the lock.
+            given = self.headers.get("Authorization", "").encode("utf-8", "replace")
+            if not hmac.compare_digest(given, expected):
+                self.close_connection = True
+                return self.reply(401)
+            size = self.headers.get("Content-Length", "")
+            if not size.isdigit() or int(size) > 1_000_000:
+                self.close_connection = True
+                return self.reply(413)
+            res = handle_text(self.rfile.read(int(size)).decode("utf-8", "replace"))
+            if res is None:
+                return self.reply(202)
+            self.reply(200, json.dumps(res).encode())
+
+        def log_message(self, *args):
+            pass
+
+    return ThreadingHTTPServer(("127.0.0.1", port), Handler)
+
+
 def main():
+    if "--http" in sys.argv[1:]:
+        token = (config.HOME / "mcp-token").read_text().strip()
+        make_http_server(token, int(config.load()["mcp"]["port"])).serve_forever()
+        return
     for line in sys.stdin:
-        line = line.strip()
-        if not line:
-            continue
-        try:
-            msg = json.loads(line)
-            resp = handle(msg)
-        except Exception:
-            resp = {"jsonrpc": "2.0", "id": None,
-                    "error": {"code": -32700, "message": traceback.format_exc(limit=1)}}
-        if resp is not None:
-            sys.stdout.write(json.dumps(resp) + "\n")
-            sys.stdout.flush()
+        if line.strip():
+            res = handle_text(line)
+            if res is not None:
+                print(json.dumps(res), flush=True)
 
 
 if __name__ == "__main__":

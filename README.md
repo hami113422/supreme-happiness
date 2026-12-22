@@ -27,3 +27,7 @@ echo "sdk.dir=/path/to/android-sdk" > local.properties
 ```
 
 The APK is written to `app/build/outputs/apk/release/app-release.apk`. It needs Android 8.0 or newer.
+
+## Also in this repository
+
+[jarvis-root](jarvis-root/) gives OpenJarvis root tools on the same phone, and a sentinel that looks after it.

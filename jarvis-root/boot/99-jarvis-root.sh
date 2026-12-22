@@ -1,30 +1,29 @@
 #!/system/bin/sh
-# Magisk late_start service: installed to /data/adb/service.d/ (runs as root every boot).
-# Starts the jarvis-root sentinel and restarts it forever if it ever exits.
-PREFIX=/data/data/com.termux/files/usr
-TERMUX_HOME=/data/data/com.termux/files/home
-APP=$TERMUX_HOME/jarvis-root
-export JARVIS_ROOT_HOME=$TERMUX_HOME/.jarvis-root
-export PREFIX HOME=$TERMUX_HOME LD_LIBRARY_PATH=$PREFIX/lib PYTHONPATH=$APP
-export PATH=$PREFIX/bin:/system/bin:/system/xbin:/sbin
-LOG=$JARVIS_ROOT_HOME/sentinel.log
+# Copied to /data/adb/service.d, where Magisk, KernelSU and APatch run it as root at every boot.
+# Starts the sentinel and starts it again whenever it exits.
+TERMUX_FILES=/data/data/com.termux/files
+PY=$TERMUX_FILES/usr/bin/python
+APP=$TERMUX_FILES/home/jarvis-root
+H=$TERMUX_FILES/home/.jarvis-root
+export TERMUX_FILES HOME=$TERMUX_FILES/home JARVIS_ROOT_HOME=$H PYTHONPATH=$APP PYTHONDONTWRITEBYTECODE=1
+export PATH=/system/bin:/system/xbin:/sbin
+unset LD_PRELOAD LD_LIBRARY_PATH
+umask 022   # Termux must be able to read the logs
 
 until [ "$(getprop sys.boot_completed)" = "1" ]; do sleep 5; done
-sleep 20                                    # let storage/network settle
-umask 000                                   # shared files readable/writable by the Termux user
-mkdir -p "$JARVIS_ROOT_HOME"
-echo $$ > "$JARVIS_ROOT_HOME/supervisor.pid"
+# Termux's files stay encrypted until the first unlock after a restart.
+until [ -x "$PY" ] && [ -d "$H" ]; do sleep 10; done
 
-TUID=$(stat -c %u /data/data/com.termux)
 backoff=5
 while true; do
-  [ -f "$JARVIS_ROOT_HOME/DISABLED" ] && { sleep 60; continue; }
-  chown -R "$TUID:$TUID" "$JARVIS_ROOT_HOME" 2>/dev/null
+  if [ -f "$H/DISABLED" ]; then sleep 10; continue; fi
   start=$(date +%s)
-  echo "[$(date)] starting sentinel" >> "$LOG"
-  "$PREFIX/bin/python" -m jarvis_root.sentinel >> "$LOG" 2>&1
-  echo "[$(date)] sentinel exited ($?)" >> "$LOG"
-  # crash-loop protection: back off up to 5 min, reset after a healthy run
+  {
+    echo "[$(date)] starting sentinel"
+    "$PY" -m jarvis_root.sentinel
+    echo "[$(date)] sentinel exited ($?)"
+  } >> "$H/sentinel.log" 2>&1
+  # Wait longer each time it crashes quickly, up to 5 minutes.
   if [ $(( $(date +%s) - start )) -gt 300 ]; then backoff=5; else backoff=$(( backoff * 2 )); fi
   [ $backoff -gt 300 ] && backoff=300
   sleep $backoff

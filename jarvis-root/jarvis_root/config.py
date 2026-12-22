@@ -1,38 +1,48 @@
-"""Config: defaults merged with ~/.jarvis-root/config.json (or $JARVIS_ROOT_HOME)."""
-import json, os, copy
+"""Settings: the defaults below, merged with ~/.jarvis-root/config.json."""
+import copy
+import json
+import os
 from pathlib import Path
 
-HOME = Path(os.environ.get("JARVIS_ROOT_HOME", "/data/data/com.termux/files/home/.jarvis-root"))
+TERMUX_FILES = Path(os.environ.get("TERMUX_FILES", "/data/data/com.termux/files"))
+TERMUX_HOME = TERMUX_FILES / "home"
+HOME = Path(os.environ.get("JARVIS_ROOT_HOME", TERMUX_HOME / ".jarvis-root"))
 
 DEFAULTS = {
     "loop_seconds": 60,
     "battery": {"saver_on_below": 20, "saver_off_above": 40, "critical_below": 8},
-    "thermal": {"hot_c": 45.0, "critical_c": 50.0},
+    # Chip temperatures, not battery temperatures: 50-70 C is normal under load.
+    "thermal": {"hot_c": 75.0, "critical_c": 90.0},
     "storage": {"min_free_gb": 3.0},
     "memory": {"min_avail_mb": 400},
     "backup": {
         "enabled": True, "hour": 3, "keep": 7,
-        "dest": "/sdcard/JarvisBackups",
-        "paths": ["/data/data/com.termux/files/home/.openjarvis",
-                  "/data/data/com.termux/files/home/.jarvis-root/state.json"],
+        # Readable by root only. The backup holds OpenJarvis's API keys, so it must
+        # not go to /sdcard, where any app with storage access could read it.
+        "dest": "/data/adb/jarvis-root/backups",
+        "paths": [str(TERMUX_HOME / ".openjarvis")],
+        "exclude": [".venv", "src", "cache", "models", "node_modules"],
     },
     "security": {"watch_new_apps": True, "watch_ports": True},
     "watchdog": {
         "enabled": True,
         "process_match": "jarvis serve",
-        "start_cmd": "jarvis serve --host 127.0.0.1 --port 8000",
+        "start_cmd": "",  # filled in by the installer; empty means never start it
     },
-    # Never killed / frozen by any tool or rule.
-    "protected": ["system_server", "zygote", "zygote64", "surfaceflinger", "magisk",
-                  "com.android.phone", "com.android.systemui", "com.termux",
-                  "com.topjohnwu.magisk", "init", "vold", "netd", "sentinel", "jarvis"],
-    # Free-form root shell for the AI: OFF by default. Turn on deliberately.
+    # "stdio": OpenJarvis starts the tool server itself (plain Termux).
+    # "http": the keeper runs it, for OpenJarvis inside a Linux environment.
+    "mcp": {"transport": "stdio", "port": 8765},
+    # Extra app or process names to protect, on top of the built-in list in caps.py.
+    "protected": [],
+    # Lets the AI run any root command. Off unless this is exactly true.
     "allow_root_shell": False,
+    # Catches accidents only. It is not a sandbox.
     "shell_denylist": ["rm -rf /", "mkfs", "dd if=", "> /dev/block", "wipe", "fastboot",
                        "reboot recovery", "/dev/block/", "format", "setprop persist.sys.usb"],
     "notify": True,
     "speak_alerts": False,
 }
+
 
 def _merge(base, over):
     for k, v in over.items():
@@ -42,12 +52,17 @@ def _merge(base, over):
             base[k] = v
     return base
 
+
 def load():
+    """Current settings. A broken config.json gives the defaults plus an "_error" note."""
     cfg = copy.deepcopy(DEFAULTS)
     p = HOME / "config.json"
     if p.exists():
         try:
-            _merge(cfg, json.loads(p.read_text()))
-        except Exception:
-            pass
+            over = json.loads(p.read_text())
+            if not isinstance(over, dict):
+                raise ValueError("expected a JSON object")
+            _merge(cfg, over)
+        except (OSError, ValueError) as e:
+            cfg["_error"] = f"config.json ignored, using defaults: {e}"
     return cfg

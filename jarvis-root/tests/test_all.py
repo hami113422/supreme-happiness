@@ -2,10 +2,9 @@ import json, os, subprocess, sys, tempfile, unittest
 from unittest import mock
 from pathlib import Path
 
-TMP = tempfile.mkdtemp()
-os.environ["JARVIS_ROOT_HOME"] = TMP
+os.environ.setdefault("JARVIS_ROOT_HOME", tempfile.mkdtemp())
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from jarvis_root import caps, events, mcp_server, sentinel, config as C
+from jarvis_root import caps, events, sentinel, config as C
 
 ROOT = str(Path(__file__).resolve().parents[1])
 
@@ -43,7 +42,7 @@ class Safety(unittest.TestCase):
             sh.assert_not_called()
 
     def test_kill_protected(self):
-        with mock.patch.object(caps, "sh", side_effect=["system_server ", ""]) as sh:
+        with mock.patch.object(caps, "sh", side_effect=["1000\nsystem_server", ""]) as sh:
             self.assertIn("refused", caps.kill_process(1500))
             self.assertEqual(sh.call_count, 1)
 
@@ -72,7 +71,7 @@ class Parsing(unittest.TestCase):
 
 class SentinelRules(unittest.TestCase):
     def setUp(self):
-        for f in Path(TMP).glob("*"):
+        for f in Path(C.HOME).glob("*"):
             f.unlink()
         self.t = [1_000_000.0]
         self.s = sentinel.Sentinel(cfg=C.load(), now=lambda: self.t[0])
@@ -81,7 +80,9 @@ class SentinelRules(unittest.TestCase):
                                 kill_process=mock.DEFAULT, top_processes=mock.DEFAULT,
                                 drop_caches=mock.DEFAULT, trim_storage=mock.DEFAULT)
         self.m = p.start(); self.addCleanup(p.stop)
-        self.m["kill_process"].return_value = "killed"; self.m["drop_caches"].return_value = "dropped"
+        self.m["kill_process"].return_value = "killed"
+        self.m["cpu_governor"].return_value = {"current": ["powersave"]}
+        self.m["drop_caches"].return_value = "dropped"
 
     def test_battery_hysteresis(self):
         self.s.rule_battery({"level": 18, "plugged": False})
@@ -96,12 +97,12 @@ class SentinelRules(unittest.TestCase):
             {"pid": 900, "cpu": 90, "name": "surfaceflinger"},
             {"pid": 1234, "cpu": 80, "name": "system_server"},
             {"pid": 22222, "cpu": 70, "name": "com.game.heavy"}]
-        self.s.rule_thermal({"cpu_max_c": 47})
+        self.s.rule_thermal({"cpu_max_c": 80})
         self.m["kill_process"].assert_called_once_with(22222)
         self.m["cpu_governor"].assert_called_with("powersave")
-        self.s.rule_thermal({"cpu_max_c": 47})                    # inside cooldown
+        self.s.rule_thermal({"cpu_max_c": 80})                    # inside cooldown
         self.assertEqual(self.m["kill_process"].call_count, 1)
-        self.s.rule_thermal({"cpu_max_c": 38})                    # cooled -> restore
+        self.s.rule_thermal({"cpu_max_c": 60})                    # cooled -> restore
         self.m["cpu_governor"].assert_called_with("schedutil")
 
     def test_new_app_alert(self):
@@ -124,7 +125,7 @@ class SentinelRules(unittest.TestCase):
              mock.patch.object(caps, "storage", return_value={"free_gb": 50}), \
              mock.patch.object(caps, "list_packages", return_value=[]), \
              mock.patch.object(caps, "listening_ports", return_value=[]), \
-             mock.patch.object(self.s, "rule_watchdog"), mock.patch.object(self.s, "rule_backup"):
+             mock.patch.object(self.s, "rule_backup"):
             self.s.tick()
         self.m["drop_caches"].assert_called_once()               # memory rule still ran
         self.assertIn("heartbeat", events.load_state())

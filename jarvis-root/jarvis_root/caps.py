@@ -1,11 +1,29 @@
 """Root capabilities. Each function returns plain data (dict/list/str) and is
 shared by the MCP server (AI-callable) and the sentinel (autonomous rules)."""
-import json, os, re, time, glob
+import os
+import re
+import time
 from datetime import datetime
-from pathlib import Path
 
-from .root import sh, q, RootError
 from . import config as C
+from .root import RootError, q, sh
+
+# Apps and processes no tool or rule may stop, freeze or strip of permissions.
+# config.json can add to this list but never remove from it.
+PROTECTED = {
+    "android", "init", "vold", "netd", "surfaceflinger", "system_server", "zygote", "zygote64",
+    "magisk", "magiskd", "jarvis", "sentinel",
+    "com.android.settings", "com.android.shell", "com.android.packageinstaller",
+    "com.google.android.packageinstaller", "com.android.permissioncontroller",
+    "com.google.android.permissioncontroller", "com.google.android.gms", "com.google.android.gsf",
+    "com.android.webview", "com.google.android.webview", "com.android.bluetooth", "com.android.nfc",
+    "com.topjohnwu.magisk", "me.weishu.kernelsu", "me.bmax.apatch",
+    "com.arcreactor.launcher",  # this repository's launcher
+}
+# These also cover everything below them, such as com.termux.boot.
+PROTECTED_TREES = ("com.termux", "com.android.systemui", "com.android.phone", "com.android.server",
+                   "com.android.providers", "com.android.networkstack", "com.google.android.networkstack")
+FIRST_APP_UID = 10000  # Android gives lower ids to the system itself
 
 # ---------------------------------------------------------------- telemetry
 
@@ -18,7 +36,7 @@ def battery() -> dict:
             d[k.strip().lower()] = v.strip()
     temp = d.get("temperature")
     return {
-        "level": int(d.get("level", -1)),
+        "level": int(d["level"]) if d.get("level", "").isdigit() else None,
         "plugged": any(d.get(k) == "true" for k in ("ac powered", "usb powered", "wireless powered")),
         "status": d.get("status"),
         "temp_c": int(temp) / 10 if temp and temp.lstrip("-").isdigit() else None,
@@ -44,7 +62,7 @@ def memory() -> dict:
     m = {}
     for line in sh("cat /proc/meminfo").splitlines():
         k, _, v = line.partition(":")
-        if v.strip():
+        if v.split() and v.split()[0].isdigit():
             m[k] = int(v.split()[0]) // 1024
     return {"total_mb": m.get("MemTotal"), "avail_mb": m.get("MemAvailable"),
             "swap_free_mb": m.get("SwapFree")}
@@ -68,7 +86,7 @@ def system_status() -> dict:
                      ("storage", storage), ("cpu", cpu_load)):
         try:
             s[name] = fn()
-        except RootError as e:
+        except (RootError, ValueError, IndexError) as e:
             s[name] = {"error": str(e)}
     if isinstance(s.get("thermal"), dict):
         s["thermal"].pop("zones", None)
@@ -94,24 +112,44 @@ def top_processes(n: int = 10) -> list:
     return rows[:n]
 
 def is_protected(name: str) -> bool:
-    prot = C.load()["protected"]
-    return any(name == x or name.startswith(x + ":") or x in name.split("/")[-1:] for x in prot)
+    name = name.split("/")[-1].split(":")[0]
+    return (name in PROTECTED or name in C.load()["protected"]
+            or any(name == t or name.startswith(t + ".") for t in PROTECTED_TREES))
+
+def in_use(name: str) -> bool:
+    """True for the current home screen and keyboard, whatever they are called."""
+    out = sh("cmd package resolve-activity --brief -a android.intent.action.MAIN "
+             "-c android.intent.category.HOME | tail -1; settings get secure default_input_method")
+    return name.split(":")[0] in {line.split("/")[0].strip() for line in out.splitlines() if "/" in line}
+
+def termux_uid():
+    try:
+        return os.stat(C.TERMUX_FILES).st_uid
+    except OSError:
+        return None
 
 def kill_process(pid: int) -> str:
-    name = sh(f"cat /proc/{int(pid)}/cmdline | tr '\\0' ' '").strip()
-    if not name:
+    pid = int(pid)
+    if pid < 1000:
+        return f"refused: pid {pid} is protected"
+    owner, _, cmd = sh(f"stat -c %u /proc/{pid} && tr '\\0' ' ' < /proc/{pid}/cmdline").partition("\n")
+    cmd = cmd.strip()
+    if not owner.isdigit() or not cmd:
         return f"pid {pid} not found"
-    if is_protected(name.split()[0]) or int(pid) < 1000:
-        return f"refused: {name!r} is protected"
-    sh(f"kill -9 {int(pid)}")
-    return f"killed {pid} ({name})"
+    # App ids repeat every 100000 for each Android user. Termux's own processes
+    # include OpenJarvis and any local model it runs.
+    if (int(owner) % 100000 < FIRST_APP_UID or int(owner) == termux_uid()
+            or any(is_protected(word) for word in cmd.split()) or in_use(cmd.split()[0])):
+        return f"refused: {cmd!r} is protected"
+    sh(f"kill -9 {pid}", check=True)
+    return f"killed {pid} ({cmd})"
 
 # ---------------------------------------------------------------- apps
 
-PKG_RE = re.compile(r"^[A-Za-z0-9_]+(\.[A-Za-z0-9_]+)+$")
+PKG_RE = re.compile(r"[A-Za-z0-9_]+(\.[A-Za-z0-9_]+)+")
 
 def _pkg(p: str) -> str:
-    if not PKG_RE.match(p or ""):
+    if not PKG_RE.fullmatch(p or ""):
         raise ValueError(f"invalid package name: {p!r}")
     return p
 
@@ -121,25 +159,29 @@ def list_packages(third_party_only: bool = True) -> list:
 
 def app_action(action: str, package: str) -> str:
     p = _pkg(package)
-    if action in ("force_stop", "freeze", "uninstall_user") and is_protected(p):
+    if action in ("force_stop", "freeze") and (is_protected(p) or in_use(p)):
         return f"refused: {p} is protected"
     cmds = {
         "force_stop": f"am force-stop {q(p)}",
         "freeze": f"pm disable-user --user 0 {q(p)}",
         "unfreeze": f"pm enable {q(p)}",
         "launch": f"monkey -p {q(p)} -c android.intent.category.LAUNCHER 1",
-        "clear_cache": f"rm -rf /data/data/{p}/cache/* /data/data/{p}/code_cache/*",
+        # An app could swap its cache folder for a link to somewhere else, so skip links.
+        "clear_cache": f"for d in /data/data/{p}/cache /data/data/{p}/code_cache; do "
+                       f"if [ -d $d ] && [ ! -L $d ]; then rm -rf $d/*; fi; done",
         "info": f"dumpsys package {q(p)} | grep -E 'versionName|firstInstallTime|lastUpdateTime|enabled=' | head -8",
     }
     if action not in cmds:
         return f"unknown action {action}; choose {sorted(cmds)}"
-    return sh(cmds[action], timeout=30) or "ok"
+    return sh(cmds[action], timeout=30, check=True) or "ok"
 
 def grant_permission(package: str, permission: str, grant: bool = True) -> str:
     p = _pkg(package)
-    if not re.match(r"^[A-Za-z0-9_.]+$", permission):
-        raise ValueError("bad permission")
-    return sh(f"pm {'grant' if grant else 'revoke'} {q(p)} {q(permission)}") or "ok"
+    if not re.fullmatch(r"[A-Za-z0-9_.]+", permission):
+        raise ValueError(f"invalid permission name: {permission!r}")
+    if not grant and is_protected(p):
+        return f"refused: {p} is protected"
+    return sh(f"pm {'grant' if grant else 'revoke'} {q(p)} {q(permission)}", check=True) or "ok"
 
 # ---------------------------------------------------------------- power / toggles
 
@@ -150,19 +192,20 @@ def set_toggle(name: str, on: bool) -> str:
         "bluetooth": f"cmd bluetooth_manager {v} || svc bluetooth {v}",
         "mobile_data": f"svc data {v}",
         "airplane": f"cmd connectivity airplane-mode {v}",
-        "battery_saver": f"settings put global low_power {1 if on else 0}",
+        "battery_saver": f"cmd power set-mode {1 if on else 0} || settings put global low_power {1 if on else 0}",
         "location": f"cmd location set-location-enabled {'true' if on else 'false'}",
         "dnd": f"cmd notification set_dnd {'priority' if on else 'off'}",
         "stay_awake": f"svc power stayon {'usb' if on else 'false'}",
     }
     if name not in cmds:
         return f"unknown toggle {name}; choose {sorted(cmds)}"
-    sh(cmds[name])
+    sh(cmds[name], check=True)
     return f"{name} -> {'on' if on else 'off'}"
 
 def set_brightness(level: int) -> str:
     level = max(1, min(255, int(level)))
-    sh(f"settings put system screen_brightness_mode 0; settings put system screen_brightness {level}")
+    sh(f"settings put system screen_brightness_mode 0 && "
+       f"settings put system screen_brightness {level}", check=True)
     return f"brightness {level}"
 
 def cpu_governor(governor: str = "") -> dict:
@@ -170,23 +213,23 @@ def cpu_governor(governor: str = "") -> dict:
     if governor:
         if governor not in avail:
             return {"error": f"{governor} not in {avail}"}
-        sh(f"for c in /sys/devices/system/cpu/cpu*/cpufreq/scaling_governor; do echo {q(governor)} > $c; done")
+        sh(f"for c in /sys/devices/system/cpu/cpu*/cpufreq/scaling_governor; do echo {q(governor)} > $c || exit 1; done", check=True)
     cur = sh("cat /sys/devices/system/cpu/cpu*/cpufreq/scaling_governor | sort -u").split()
     return {"current": cur, "available": avail}
 
 def drop_caches() -> str:
-    sh("sync; echo 3 > /proc/sys/vm/drop_caches")
+    sh("sync; echo 3 > /proc/sys/vm/drop_caches", check=True)
     return "page cache dropped"
 
 def trim_storage() -> str:
-    return sh("pm trim-caches 999G", timeout=120) or "app caches trimmed"
+    return sh("pm trim-caches 999G", timeout=120, check=True) or "app caches trimmed"
 
 def power(action: str) -> str:
-    acts = {"lock": "input keyevent 26", "wake": "input keyevent 224",
+    acts = {"lock": "input keyevent 223", "wake": "input keyevent 224",
             "reboot": "svc power reboot", "shutdown": "svc power shutdown"}
     if action not in acts:
         return f"choose {sorted(acts)}"
-    sh(acts[action])
+    sh(acts[action], check=True)
     return f"{action} issued"
 
 # ---------------------------------------------------------------- network / security
@@ -207,7 +250,9 @@ def listening_ports() -> list:
         if len(p) > 7 and p[3] == "0A":  # LISTEN
             port = int(p[1].rsplit(":", 1)[1], 16)
             local = p[1].rsplit(":", 1)[0]
-            loopback = local in ("0100007F", "00000000000000000000000001000000")
+            # 127.x.x.x, ::1, and 127.x.x.x written as an IPv6 address
+            loopback = (local == "00000000000000000000000001000000"
+                        or (local.endswith("7F") and (len(local) == 8 or local.startswith("0" * 16 + "FFFF0000"))))
             uid_ports.add((port, int(p[7]), loopback))
     pkgs = {}
     try:
@@ -237,25 +282,26 @@ def security_audit() -> dict:
 # ---------------------------------------------------------------- outputs
 
 def notify(title: str, text: str, tag: str = "jarvis") -> str:
-    t = f"{title}: {text}"
-    try:
-        # Works as root without Termux:API.
-        sh(f"cmd notification post -S bigtext -t {q(title)} {q(tag)} {q(text)}")
-    except RootError:
-        pass
-    return t
+    post = f"cmd notification post -S bigtext -t {q(title)} {q(tag)} {q(text)}"
+    # Some Android versions only accept this from the shell user (2000).
+    sh(f"su 2000 -c {q(post)} 2>/dev/null || {post}", check=True)
+    return f"{title}: {text}"
 
 def speak(text: str) -> str:
-    tts = "/data/data/com.termux/files/usr/bin/termux-tts-speak"
-    if os.path.exists(tts):
-        import subprocess
-        subprocess.Popen([tts, text])
-        return "speaking"
-    return "termux-tts-speak not installed (pkg install termux-api + Termux:API app)"
+    tts = C.TERMUX_FILES / "usr/bin/termux-tts-speak"
+    if not tts.exists():
+        return "termux-tts-speak not installed (pkg install termux-api, plus the Termux:API app)"
+    # Termux:API only answers Termux itself, so step down from root to its user id.
+    speak_cmd = f"PATH={C.TERMUX_FILES}/usr/bin:$PATH {tts} {q(text)}"
+    sh(f"su {termux_uid()} -c {q(speak_cmd)}", timeout=60, check=True)
+    return "spoken"
 
 def screenshot(path: str = "") -> str:
     path = path or f"/sdcard/Pictures/jarvis_{int(time.time())}.png"
-    sh(f"screencap -p {q(path)}")
+    # This writes as root, so never let it land outside shared storage.
+    if ".." in path or not re.fullmatch(r"/(sdcard|storage/emulated/0)/[\w ./-]+\.png", path):
+        raise ValueError("path must be a .png file under /sdcard/")
+    sh(f"screencap -p {q(path)}", check=True)
     return path
 
 def logcat(filter_: str = "", lines: int = 100) -> str:
@@ -268,16 +314,23 @@ def logcat(filter_: str = "", lines: int = 100) -> str:
 def backup_now() -> str:
     cfg = C.load()["backup"]
     dest = cfg["dest"]
-    stamp = datetime.now().strftime("%Y%m%d-%H%M")
-    paths = " ".join(q(p) for p in cfg["paths"])
-    out = f"{dest}/jarvis-{stamp}.tar.gz"
-    sh(f"mkdir -p {q(dest)} && tar czf {q(out)} {paths} 2>/dev/null; "
-       f"ls -1t {q(dest)}/jarvis-*.tar.gz | tail -n +{int(cfg['keep']) + 1} | xargs rm -f", timeout=600)
+    out = f"{dest}/jarvis-{datetime.now():%Y%m%d-%H%M%S}.tar.gz"
+    skip = " ".join(f"--exclude={q(x)}" for x in cfg["exclude"])
+    # tar may complain about files that change while it reads them, so judge the
+    # result by reading the archive back, and only then delete old backups.
+    sh(f"umask 077; mkdir -p {q(dest)} || exit 1; set --; "
+       f"for p in {' '.join(q(p) for p in cfg['paths'])}; do [ -e \"$p\" ] && set -- \"$@\" \"$p\"; done; "
+       f"[ $# -gt 0 ] || {{ echo 'nothing to back up' >&2; exit 1; }}; "
+       f"tar czf {q(out + '.part')} {skip} \"$@\" 2>/dev/null; "
+       f"tar tzf {q(out + '.part')} >/dev/null && mv {q(out + '.part')} {q(out)} "
+       f"|| {{ rm -f {q(out + '.part')}; echo 'backup could not be read back' >&2; exit 1; }}; "
+       f"ls -1t {q(dest)}/jarvis-*.tar.gz | tail -n +{max(1, int(cfg['keep'])) + 1} "
+       f"| while read -r f; do rm -f \"$f\"; done", timeout=600, check=True)
     return out
 
 def root_shell(cmd: str, timeout: int = 30) -> str:
     cfg = C.load()
-    if not cfg["allow_root_shell"]:
+    if cfg["allow_root_shell"] is not True:
         return "root_shell disabled. Set \"allow_root_shell\": true in ~/.jarvis-root/config.json to enable."
     low = cmd.lower()
     for bad in cfg["shell_denylist"]:
