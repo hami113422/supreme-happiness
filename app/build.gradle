@@ -8,10 +8,11 @@ android {
 
     defaultConfig {
         applicationId "com.arcreactor.launcher"
-        minSdk 26
+        // The screens use window-inset calls that Android 10 and older don't have.
+        minSdk 30
         targetSdk 34
-        versionCode 1
-        versionName "1.0"
+        versionCode 3
+        versionName "1.1.1"
     }
 
     buildTypes {
@@ -22,8 +23,20 @@ android {
         }
     }
 
+    testOptions {
+        unitTests.includeAndroidResources = true
+    }
+
     compileOptions {
         sourceCompatibility JavaVersion.VERSION_17
         targetCompatibility JavaVersion.VERSION_17
     }
+}
+
+dependencies {
+    testImplementation "junit:junit:4.13.2"
+    // Real org.json for local tests (android.jar only has stubs).
+    testImplementation "org.json:json:20231013"
+    // Renders real screens on the JVM so screenshots can be checked without a phone.
+    testImplementation "org.robolectric:robolectric:4.13"
 }

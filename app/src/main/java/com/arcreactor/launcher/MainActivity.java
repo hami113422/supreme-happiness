@@ -36,6 +36,7 @@ import android.widget.LinearLayout;
 import android.widget.TextView;
 import android.widget.Toast;
 
+import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.Date;
@@ -77,6 +78,11 @@ public class MainActivity extends Activity {
         root.addView(reactor, new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
 
+        LinearLayout tools = buildTools();
+        FrameLayout.LayoutParams toolsLp = new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM);
+        root.addView(tools, toolsLp);
+
         drawer = buildDrawer();
         drawer.setVisibility(View.GONE);
         root.addView(drawer, new FrameLayout.LayoutParams(
@@ -85,6 +91,8 @@ public class MainActivity extends Activity {
         root.setOnApplyWindowInsetsListener((v, insets) -> {
             android.graphics.Insets bars = insets.getInsets(WindowInsets.Type.systemBars());
             drawer.setPadding(dp(12), bars.top + dp(12), dp(12), bars.bottom + dp(8));
+            tools.setPadding(dp(14), 0, dp(14), bars.bottom + dp(14));
+            tools.post(() -> reactor.setBottomReserve(tools.getHeight()));
             return insets;
         });
 
@@ -109,6 +117,8 @@ public class MainActivity extends Activity {
 
         setContentView(root);
         loadApps();
+        Alarms.reschedule(this);
+        askForNotifications();
 
         IntentFilter pkg = new IntentFilter();
         pkg.addAction(Intent.ACTION_PACKAGE_ADDED);
@@ -173,6 +183,37 @@ public class MainActivity extends Activity {
         String greet = hour < 5 ? "WORKING LATE, SIR" : hour < 12 ? "GOOD MORNING, SIR"
                 : hour < 18 ? "GOOD AFTERNOON, SIR" : "GOOD EVENING, SIR";
         reactor.setStatus("SYSTEMS ONLINE  \u2022  " + greet);
+        reactor.setNext(Scheduler.nextLine(new Store(this).loadSchedule(), LocalDateTime.now()));
+    }
+
+    // ---- Calm & Plan ----
+
+    private LinearLayout buildTools() {
+        LinearLayout row = new LinearLayout(this);
+        String[] names = {"CALM", "PLAN", "SCRIPTS", "ENERGY"};
+        Class<?>[] screens = {CalmActivity.class, PlanActivity.class, ScriptsActivity.class, EnergyActivity.class};
+        for (int i = 0; i < names.length; i++) {
+            TextView b = Ui.button(this, names[i]);
+            b.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
+            b.setPadding(0, dp(12), 0, dp(12));
+            final Class<?> screen = screens[i];
+            b.setOnClickListener(v -> startActivity(new Intent(this, screen)));
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+            if (i < names.length - 1) lp.setMarginEnd(dp(8));
+            row.addView(b, lp);
+        }
+        return row;
+    }
+
+    private void askForNotifications() {
+        if (android.os.Build.VERSION.SDK_INT < 33) return;
+        Store store = new Store(this);
+        if (store.askedForNotifications()) return;
+        store.setAskedForNotifications();
+        if (checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS)
+                != android.content.pm.PackageManager.PERMISSION_GRANTED) {
+            requestPermissions(new String[]{android.Manifest.permission.POST_NOTIFICATIONS}, 1);
+        }
     }
 
     private void updateBattery(Intent i) {
