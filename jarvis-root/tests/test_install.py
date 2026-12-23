@@ -3,7 +3,7 @@ import json, os, re, shutil, socket, stat, subprocess, sys, tempfile, time, toml
 from pathlib import Path
 from unittest import mock
 
-from jarvis_root import client, config, ports
+from jarvis_root import bundle, client, config, ports
 
 SRC = Path(__file__).resolve().parents[1]
 FAKE_SU = """#!/bin/sh
@@ -78,6 +78,20 @@ class TermuxStep(Phone):
         self.assertIn("proot-distro login ubuntu", cfg["watchdog"]["start_cmd"])
         self.install()                              # again keeps the token
         self.assertEqual(self.server()["token"], e["token"])
+
+    def test_copy_of_python_is_tried_before_root_is_involved(self):
+        self.openjarvis()
+        self.install()
+        copy = self.home / ".jarvis-root/python"
+        next(copy.glob("lib/python3.*/hmac.py")).unlink()
+        with self.assertRaisesRegex(OSError, "copy of Python"):
+            bundle.check(copy, SRC / "run.py")
+
+    def test_status_fails_when_the_tools_are_not_running(self):
+        self.openjarvis(); self.install()
+        r = self.sh("sh", self.prefix / "bin/jarvisctl", "status", ok=False)
+        self.assertEqual(r.returncode, 1)
+        self.assertIn("not running", r.stdout + r.stderr)
 
     def test_plain_termux(self):
         self.openjarvis(self.home)
@@ -196,6 +210,21 @@ class RootStep(Phone):
         r = self.sh("sh", self.base / "run", "verify", ok=False, TERMUX_FILES=self.base / "python")
         self.assertNotEqual(r.returncode, 0)
         self.assertIn("Refusing to run as root", r.stderr)
+
+    def test_root_refuses_python_modules_from_termux(self):
+        self.both()
+        p = self.base / "app/jarvis_root/root.py"
+        (self.files / "evil.py").write_text("")
+        p.write_text(p.read_text() + f"\nimport sys\nsys.path.append({str(self.files)!r})\nimport evil\n")
+        r = self.sh("sh", self.base / "run", "verify", ok=False)
+        self.assertNotEqual(r.returncode, 0)
+        self.assertIn("evil.py", r.stderr)
+
+    def test_failed_check_leaves_nothing_behind(self):
+        self.openjarvis(); self.install()
+        next((self.home / ".jarvis-root/python").glob("lib/python3.*/hmac.py")).unlink()
+        self.assertNotEqual(self.root_install(ok=False).returncode, 0)
+        self.assertFalse(self.base.exists())
 
     def test_stops_when_root_has_no_powers(self):
         # What ReSukiSU gave Termux on the first real phone: uid 0 that can do nothing.

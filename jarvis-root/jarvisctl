@@ -7,9 +7,11 @@ export TERMUX_FILES="${TERMUX_FILES:-/data/data/com.termux/files}"
 
 case "${1:-}" in
   status)
-    python -m jarvis_root.ctl status
-    if pgrep -f '[-]m jarvis_root[.]keeper' >/dev/null; then echo "keeper: running"; else echo "keeper: not running"; fi
-    if [ -f "$H/DISABLED" ]; then echo "paused (jarvisctl start resumes)"; fi ;;
+    result=0
+    python -m jarvis_root.ctl status || result=1
+    if pgrep -f '[-]m jarvis_root[.]keeper' >/dev/null; then echo "keeper: running"; else echo "keeper: not running"; result=1; fi
+    if [ -f "$H/DISABLED" ]; then echo "paused (jarvisctl start resumes)"; fi
+    exit $result ;;
   start)
     rm -f "$H/DISABLED"
     nohup python -m jarvis_root.keeper >> "$H/keeper.log" 2>&1 &

@@ -26,7 +26,8 @@ echo "[1/4] Copying programs to $BASE"
 NEW=$BASE/new
 mkdir -p "$BASE"
 chmod 700 "$BASE"
-trap 'rm -rf "${BASE:?}/new"' EXIT
+# On failure, also remove the folder if this run created it and it is still empty.
+trap 'rm -rf "${BASE:?}/new"; rmdir "$BASE" 2>/dev/null || true' EXIT
 rm -rf "${NEW:?}"
 mkdir -p "$NEW/app"
 cp -R "$H/python" "$NEW/python"

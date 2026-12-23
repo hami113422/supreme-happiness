@@ -2,7 +2,7 @@
 
 Root tools for [OpenJarvis](https://github.com/open-jarvis/OpenJarvis) on your own rooted Android phone, plus a sentinel that looks after the phone in the background. Termux doesn't need root.
 
-**Status: not yet installed on a real phone.** A first try on a Pixel with ReSukiSU stopped partway, and this version was reworked because of it. See [What was not tested](#what-was-not-tested) before you rely on it.
+**Status: not yet installed on a real phone.** On a Pixel with ReSukiSU, the Termux half works. The root half stopped at its own safety check, and the cause is fixed but not retried yet. See [What was not tested](#what-was-not-tested) before you rely on it.
 
 ## How it fits together
 
@@ -158,7 +158,7 @@ python -m unittest discover -s tests -t .
 
 The tools and sentinel have not run on a real phone. The parts most likely to need adjusting are:
 
-- **The private copy of Python.** The copying was tested with other programs, not with Termux's own Python. The root step checks the copy and stops before replacing anything if it doesn't work.
+- **The private copy of Python.** On the Pixel, OpenSSL loaded a library from Termux, so OpenSSL is now left out of the copy. The Termux half tries the copy as soon as it is made, and the root half checks it again. Both stop if anything from Termux gets loaded.
 - **Android commands.** Phone makers and Android versions differ, especially for `toggle`, `notify`, `speak`, `cpu_governor` and temperature sensors.
 - **Starting at boot**, through both the root script and Termux:Boot.
 - **SELinux** when it is set to enforce its rules, and how each root app starts the boot script.

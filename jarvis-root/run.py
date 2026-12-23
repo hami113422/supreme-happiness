@@ -4,33 +4,42 @@ import os
 import sys
 from pathlib import Path
 
-BASE = Path(__file__).resolve().parents[1]
-sys.path[:] = [p for p in sys.path if p.startswith(f"{BASE}/")]
-sys.path.insert(0, str(BASE / "app"))
+PYTHON = Path(sys.executable).resolve().parents[1]  # the private copy
+APP = Path(__file__).resolve().parent
+sys.path[:] = [p for p in sys.path if p.startswith(f"{PYTHON}/")]
+sys.path.insert(0, str(APP))
 
 from jarvis_root import config, events, mcp_server, ports, rootsetup, sentinel  # noqa: E402
 
 
-def check_private():
-    """Stop if any loaded code came from Termux, where other programs could have changed it."""
+def check_private(copy_only=False):
+    """Stop if any loaded code came from Termux, where other programs could have changed it.
+
+    With copy_only the copy is still in Termux's home folder, so only Termux's
+    program folder is off limits.
+    """
+    off_limits = f"{config.TERMUX_FILES}/" + ("usr/" if copy_only else "")
     with open("/proc/self/maps") as fh:
-        for line in fh:
-            if f"{config.TERMUX_FILES}/" in line or "/com.termux/" in line:
-                sys.exit(f"Refusing to run as root with a file from Termux loaded: {line.split()[-1]}")
+        files = {line.split(maxsplit=5)[5].strip() for line in fh if len(line.split(maxsplit=5)) == 6}
+    files |= {str(getattr(m, "__file__", None) or "") for m in list(sys.modules.values())}
+    for f in sorted(files):
+        if off_limits in f or (not copy_only and "/com.termux/" in f):
+            sys.exit(f"Refusing to run as root with a file from Termux loaded: {f}")
 
 
-def verify():
-    """Load every compiled module, so a library missing from the copy shows up now."""
+def verify(copy_only=False):
+    """Load every compiled module and use the ones that matter, so any problem shows up now."""
     import _socket
-    folder = Path(getattr(_socket, "__file__", None) or BASE / "x").parent  # no file when built in
-    if not folder.is_relative_to(BASE):
+    folder = Path(getattr(_socket, "__file__", None) or PYTHON / "x").parent  # no file when built in
+    if not folder.is_relative_to(PYTHON):
         sys.exit(f"Python loads its modules from {folder}, not from the private copy")
     for f in sorted(folder.glob("*.so")):
         try:
             importlib.import_module(f.name.split(".")[0])
         except ImportError as e:
             print(f"  (module {f.name} is not usable: {e})")
-    check_private()
+    ports.proof("token", "nonce")
+    check_private(copy_only)
 
 
 def status():
@@ -46,6 +55,9 @@ def show_events():
 
 
 if __name__ == "__main__":
+    if sys.argv[1:] == ["verify-copy"]:
+        verify(copy_only=True)
+        sys.exit()
     check_private()
     if os.geteuid() != 0:
         sys.exit("This part must run as root")

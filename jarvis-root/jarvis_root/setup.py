@@ -91,6 +91,7 @@ def install(args):
         "rootfs": str(found.rootfs) if found.rootfs else None,
         "start_cmd": found.start_cmd(JARVIS_PORT) or ""}))
     bundle.build(C.HOME / "python")
+    bundle.check(C.HOME / "python", Path(__file__).resolve().parents[1] / "run.py")
     inside = str(found.config_dir).startswith(str(C.TERMUX_FILES) + "/")
     write_private(C.HOME / "for-root.json", json.dumps({
         "token": token, "port": port, "backup": str(found.config_dir) if inside else ""}))
