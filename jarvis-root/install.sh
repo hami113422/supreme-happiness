@@ -34,11 +34,17 @@ PYTHONPATH=$APP python -m jarvis_root.setup install "$@"
 
 echo "[4/4] Setting up the keeper"
 mkdir -p "$HOME/.termux/boot"
-cp "$APP/boot/termux-boot-jarvis.sh" "$HOME/.termux/boot/jarvis-root.sh"
-chmod 755 "$HOME/.termux/boot/jarvis-root.sh"
+if [ -z "${JARVIS_NO_START:-}" ]; then
+  # Stop an earlier version. The loop goes first, or it would start the keeper again.
+  pkill -f '[.]termux/boot/jarvis-root[.]sh' || true
+  pkill -f '[-]m jarvis_root[.]keeper' || true
+fi
+# Moved into place, because a shell reads its script while it runs.
+cp "$APP/boot/termux-boot-jarvis.sh" "$HOME/.termux/jarvis-root.new"
+chmod 755 "$HOME/.termux/jarvis-root.new"
+mv -f "$HOME/.termux/jarvis-root.new" "$HOME/.termux/boot/jarvis-root.sh"
 rm -f "$HOME/.termux/boot/jarvis.sh" "$PREFIX/bin/jarvis-root-mcp"   # from earlier versions
 if [ -z "${JARVIS_NO_START:-}" ]; then
-  pkill -f '[-]m jarvis_root[.]keeper' || true
   "$PREFIX/bin/jarvisctl" start
 fi
 
@@ -57,6 +63,8 @@ fi
 cat <<'TXT'
 
 Then, if you haven't already:
+  - If you start OpenJarvis with a fixed list of tools, for example --tools in a script
+    of your own, add the names from: jarvisctl tools
   - Restart OpenJarvis, so it finds the new tools.
   - Settings > Apps > Termux > Battery > Unrestricted.
   - Install the Termux:Boot app from F-Droid and open it once.

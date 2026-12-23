@@ -2,7 +2,7 @@
 
 Root tools for [OpenJarvis](https://github.com/open-jarvis/OpenJarvis) on your own rooted Android phone, plus a sentinel that looks after the phone in the background. Termux doesn't need root.
 
-**Status: not yet installed on a real phone.** On a Pixel with ReSukiSU, the Termux half works. The root half stopped at its own safety check, and the cause is fixed but not retried yet. See [What was not tested](#what-was-not-tested) before you rely on it.
+**Status: works on one phone,** a Pixel with ReSukiSU and OpenJarvis in Ubuntu. OpenJarvis called `system_status` there and got the battery level. After a restart of the phone the root half came back but the keeper did not. That is fixed but not retried yet. See [What was not tested](#what-was-not-tested) before you rely on it.
 
 ## How it fits together
 
@@ -36,6 +36,7 @@ adb shell "su -c 'sh /data/local/tmp/jarvis-root/root-install.sh'"
 
 **3. On the phone:**
 
+- If you start OpenJarvis with a fixed list of tools, add the new names first. See [The tool list](#the-tool-list).
 - Restart OpenJarvis. It only looks for new tools when it starts.
 - Go to **Settings → Apps → Termux → Battery** and choose **Unrestricted**.
 - Install **Termux:Boot** from F-Droid and open it once.
@@ -63,6 +64,14 @@ It adds one server, `jarvis-root`, under `[tools.mcp]` in OpenJarvis's `config.t
 ```json
 {"name": "jarvis-root", "url": "http://127.0.0.1:PORT/mcp", "token": "TOKEN"}
 ```
+
+### The tool list
+
+OpenJarvis can be limited to a fixed list of tools, and then it hides every tool that isn't on it. The list can be `--tools` in the command that starts it, or `tools` under `[agent]` or `enabled` under `[tools]` in `config.toml`. If you have no such list, there is nothing to do.
+
+`jarvisctl tools` prints the names to add, without `root_shell`. A small model works better with a few, such as `system_status`, `toggle` and `brightness`.
+
+The installer warns you about a list in `config.toml`, but it can't see one in a script of your own. If a script of yours writes the list each time OpenJarvis starts, add the names where that script gets them. Changes to the finished list would be lost.
 
 OpenJarvis's `simple` agent can't use tools. Use `jarvis ask --agent orchestrator "how hot is my phone?"`.
 
@@ -96,7 +105,7 @@ It runs as root and checks the phone every 60 seconds.
 | New app, or new port open to the network | Sends a notification |
 | 3 AM | Backs up OpenJarvis's settings and data, and keeps the last 7 |
 
-A second small program, the keeper, runs as the normal Termux user. It restarts OpenJarvis if it stops, waiting longer each time if it keeps crashing. It waits for the root tools first, because OpenJarvis only looks for tools as it starts. If Android closes Termux, the keeper closes too. The sentinel then sends a notification asking you to open Termux and run `jarvisctl start`.
+A second small program, the keeper, runs as the normal Termux user. It restarts OpenJarvis if it stops, waiting longer each time if it keeps crashing. It waits for the root tools first, because OpenJarvis only looks for tools as it starts. Its boot script stays running, because Android kills what a finished Termux:Boot script leaves behind. If Android closes Termux, the keeper closes too. The sentinel then sends a notification asking you to open Termux and run `jarvisctl start`.
 
 Backups are in `/data/adb/jarvis-root/backups`, which only root can read, because they contain your API keys. Downloaded models and program files are left out.
 
@@ -118,7 +127,7 @@ There are two settings files, so that nothing in Termux can loosen what root all
 
 Changes apply within a minute. Other commands:
 
-- In Termux: `jarvisctl status | start | stop | events | logs`. `stop` only stops OpenJarvis from being restarted.
+- In Termux: `jarvisctl status | start | stop | events | logs | tools`. `stop` only stops OpenJarvis from being restarted.
 - As root: `sh /data/adb/jarvis-root/rootctl status | start | stop | events | logs`. `stop` turns off the tools and the sentinel until you start them again.
 
 ## Who can use the tools
@@ -156,11 +165,10 @@ python -m unittest discover -s tests -t .
 
 ### What was not tested
 
-The tools and sentinel have not run on a real phone. The parts most likely to need adjusting are:
+On the Pixel, both halves installed, the root half started at boot, and `system_status` worked. The parts most likely to need adjusting are:
 
-- **The private copy of Python.** On the Pixel, OpenSSL loaded a library from Termux, so OpenSSL is now left out of the copy. The Termux half tries the copy as soon as it is made, and the root half checks it again. Both stop if anything from Termux gets loaded.
 - **Android commands.** Phone makers and Android versions differ, especially for `toggle`, `notify`, `speak`, `cpu_governor` and temperature sensors.
-- **Starting at boot**, through both the root script and Termux:Boot.
+- **The keeper after a phone restart**, with the fixed boot script.
 - **SELinux** when it is set to enforce its rules, and how each root app starts the boot script.
 - **Battery use** of the sentinel over a full day.
 

@@ -1,5 +1,5 @@
 """Runs the real install and uninstall scripts against a pretend phone in a temp folder."""
-import json, os, re, shutil, socket, stat, subprocess, sys, tempfile, time, tomllib, unittest
+import contextlib, json, os, re, shutil, signal, socket, stat, subprocess, sys, tempfile, time, tomllib, unittest
 from pathlib import Path
 from unittest import mock
 
@@ -26,6 +26,7 @@ class Phone(unittest.TestCase):
             self.script(tool, "#!/bin/sh\nexit 1\n")
         self.script("su", "#!/bin/sh\nexit 1\n")   # Termux has no root unless a test says so
         (self.prefix / "bin/python").symlink_to(sys.executable)
+        (self.prefix / "bin/sh").symlink_to("/bin/sh")
         self.env = {"HOME": str(self.home), "PREFIX": str(self.prefix), "TERMUX_FILES": str(self.files),
                     "JARVIS_ADB_DIR": str(self.adb), "JARVIS_NO_START": "1", "SU_LOG": str(self.t / "su.log"),
                     "PATH": f"{self.prefix}/bin:/usr/local/bin:/usr/bin:/bin"}
@@ -93,6 +94,67 @@ class TermuxStep(Phone):
         self.assertEqual(r.returncode, 1)
         self.assertIn("not running", r.stdout + r.stderr)
 
+    def boot(self, **env):
+        """Start the boot script the way Termux:Boot does, with almost no environment."""
+        p = subprocess.Popen([str(self.prefix / "bin/sh"), str(self.home / ".termux/boot/jarvis-root.sh")],
+                             env={"HOME": str(self.home), "TERMUX_FILES": str(self.files), "SU_LOG": "/dev/null",
+                                  "PATH": "/usr/bin:/bin", "JARVIS_RETRY": "1", **env},
+                             stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
+
+        def end():
+            with contextlib.suppress(ProcessLookupError):   # it may have ended already
+                os.killpg(p.pid, signal.SIGKILL)
+            p.wait()
+        self.addCleanup(end)
+        return p
+
+    def wait_for(self, check, seconds=15):
+        end = time.time() + seconds
+        while time.time() < end:
+            if check():
+                return
+            time.sleep(0.1)
+        self.fail("timed out")
+
+    def ready_to_boot(self):
+        self.openjarvis(); self.install()
+        self.script("getprop", "#!/bin/sh\necho 1\n")
+        c = self.home / ".jarvis-root/config.json"
+        d = json.loads(c.read_text()); d["watchdog"]["enabled"] = False; c.write_text(json.dumps(d))
+        self.beat = self.home / ".jarvis-root/keeper.heartbeat"
+        self.log = self.home / ".jarvis-root/keeper.log"
+
+    def test_boot_script_stays_running_and_brings_the_keeper_back(self):
+        self.ready_to_boot()
+        # A wake lock that hangs must not hold anything up.
+        self.script("termux-wake-lock", "#!/bin/sh\nsleep 60\n")
+        p = self.boot()
+        self.wait_for(self.beat.exists)
+        self.assertIsNone(p.poll())             # Android may stop everything once this script ends
+        self.assertIn("starting keeper", self.log.read_text())
+        kids = subprocess.run(["ps", "-eo", "pid,ppid,args"], capture_output=True, text=True).stdout
+        pid, = [int(l.split()[0]) for l in kids.splitlines()
+                if int(l.split()[1] if l.split()[1].isdigit() else 0) == p.pid and "jarvis_root.keeper" in l]
+        os.kill(pid, signal.SIGKILL)
+        self.beat.unlink()
+        self.wait_for(self.beat.exists)
+        self.assertGreaterEqual(self.log.read_text().count("starting keeper"), 2)
+
+    def test_boot_script_ends_after_uninstall(self):
+        self.ready_to_boot()
+        p = self.boot()
+        self.wait_for(self.beat.exists)
+        shutil.rmtree(self.home / "jarvis-root")
+        subprocess.run(["sh", "-c", f"kill $(ps -eo pid,ppid | awk '$2=={p.pid}{{print $1}}')"])
+        self.wait_for(lambda: p.poll() is not None)
+
+    def test_lists_tool_names_for_openjarvis(self):
+        self.openjarvis()
+        self.assertIn("jarvisctl tools", self.install().stdout)
+        names = self.sh("sh", self.prefix / "bin/jarvisctl", "tools").stdout.split()
+        self.assertEqual(len(names), 21)
+        self.assertNotIn("root_shell", names)
+
     def test_plain_termux(self):
         self.openjarvis(self.home)
         self.install()
@@ -159,11 +221,12 @@ class TermuxStep(Phone):
                        ("install.sh", "uninstall.sh", "jarvisctl", "root-install.sh", "rootctl"))
         patterns = set(re.findall(r"p(?:kill|grep) -f '([^']+)'", text))
         self.assertGreaterEqual(len(patterns), 3)
-        ours = ["python -m jarvis_root.keeper", "sh /data/adb/service.d/99-jarvis-root.sh",
+        ours = ["python -m jarvis_root.keeper", "sh /data/data/com.termux/files/home/.termux/boot/jarvis-root.sh", "sh /data/adb/service.d/99-jarvis-root.sh",
                 "/data/adb/jarvis-root/python/bin/python3 -I -B /data/adb/jarvis-root/app/run.py sentinel"]
         for p in patterns:
             self.assertTrue(any(re.search(p, o) for o in ours), p)
-            for other in ("nano jarvis_root/keeper.py", f"sh -c pkill -f '{p}'", "vi jarvis-root/app/run.py"):
+            for other in ("nano jarvis_root/keeper.py", f"sh -c pkill -f '{p}'", "vi jarvis-root/app/run.py",
+                          "sh supreme-happiness/jarvis-root/install.sh"):
                 self.assertIsNone(re.search(p, other), (p, other))
 
 

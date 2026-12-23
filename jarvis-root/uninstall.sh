@@ -9,6 +9,7 @@ export JARVIS_ROOT_HOME=$HOME/.jarvis-root PYTHONDONTWRITEBYTECODE=1
 failed=0
 cd "$HOME" || exit 1
 
+pkill -f '[.]termux/boot/jarvis-root[.]sh'
 pkill -f '[-]m jarvis_root[.]keeper'
 echo "Removing the tools from OpenJarvis"
 if ! PYTHONPATH=$SRC python -m jarvis_root.setup uninstall; then
