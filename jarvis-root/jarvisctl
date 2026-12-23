@@ -1,0 +1,35 @@
+#!/data/data/com.termux/files/usr/bin/sh
+# Controls the Termux side. Needs no root. Run without arguments for help.
+H=$HOME/.jarvis-root
+APP=$HOME/jarvis-root
+export JARVIS_ROOT_HOME="$H" PYTHONPATH="$APP" PYTHONDONTWRITEBYTECODE=1
+export TERMUX_FILES="${TERMUX_FILES:-/data/data/com.termux/files}"
+
+case "${1:-}" in
+  status)
+    result=0
+    python -m jarvis_root.ctl status || result=1
+    if pgrep -f '[-]m jarvis_root[.]keeper' >/dev/null; then echo "keeper: running"; else echo "keeper: not running"; result=1; fi
+    if [ -f "$H/DISABLED" ]; then echo "paused (jarvisctl start resumes)"; fi
+    exit $result ;;
+  start)
+    rm -f "$H/DISABLED"
+    if pgrep -f '[.]termux/boot/jarvis-root[.]sh' >/dev/null; then
+      echo "keeper already running"
+    else
+      nohup sh "$HOME/.termux/boot/jarvis-root.sh" >/dev/null 2>&1 </dev/null &
+      echo "keeper started"
+    fi ;;
+  stop)
+    touch "$H/DISABLED"
+    echo "OpenJarvis won't be restarted until: jarvisctl start" ;;
+  events) python -m jarvis_root.ctl events "${2:-30}" ;;
+  logs) tail -n "${2:-50}" "$H"/*.log ;;
+  tools)
+    python -c 'from jarvis_root.mcp_server import TOOLS; print("\n".join(t for t in TOOLS if t != "root_shell"))' ;;
+  config) "${EDITOR:-nano}" "$H/config.json" ;;
+  defaults) python -c 'import json; from jarvis_root.config import DEFAULTS; print(json.dumps(DEFAULTS, indent=2))' ;;
+  uninstall) shift; exec bash "$APP/uninstall.sh" "$@" ;;
+  *) echo "usage: jarvisctl status | start | stop | events [n] | logs [n] | tools | config | defaults | uninstall [--purge]"
+     exit 2 ;;
+esac
