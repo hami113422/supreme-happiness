@@ -11,8 +11,8 @@ android {
         // The screens use window-inset calls that Android 10 and older don't have.
         minSdk 30
         targetSdk 34
-        versionCode 3
-        versionName "1.1.1"
+        versionCode 4
+        versionName "1.1.2"
     }
 
     buildTypes {

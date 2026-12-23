@@ -18,6 +18,11 @@ public class BreathView extends View {
     private final Paint fill = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Paint ring = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final long start = SystemClock.uptimeMillis();
+    // Built once at radius 1 and placed with a matrix each frame, instead of a new gradient per frame.
+    private final android.graphics.Matrix place = new android.graphics.Matrix();
+    private final RadialGradient glowShader = new RadialGradient(0, 0, 1,
+            new int[]{Color.argb(200, 232, 253, 255), Color.argb(120, 79, 227, 255), Color.argb(0, 79, 227, 255)},
+            new float[]{0f, 0.55f, 1f}, Shader.TileMode.CLAMP);
     private boolean running;
     private Runnable onPhase;
     private String lastPhase = "";
@@ -64,9 +69,10 @@ public class BreathView extends View {
         float eased = (float) (0.5 - 0.5 * Math.cos(Math.PI * s));
         float r = max * (0.35f + 0.65f * eased);
 
-        fill.setShader(new RadialGradient(cx, cy, r * 1.3f,
-                new int[]{Color.argb(200, 232, 253, 255), Color.argb(120, 79, 227, 255), Color.argb(0, 79, 227, 255)},
-                new float[]{0f, 0.55f, 1f}, Shader.TileMode.CLAMP));
+        place.setScale(r * 1.3f, r * 1.3f);
+        place.postTranslate(cx, cy);
+        glowShader.setLocalMatrix(place);
+        fill.setShader(glowShader);
         c.drawCircle(cx, cy, r * 1.3f, fill);
         ring.setStrokeWidth(max * 0.025f);
         c.drawCircle(cx, cy, r, ring);

@@ -45,6 +45,7 @@ public class CalmActivity extends Activity {
         phase = Ui.body(this, "Breathe in", 32);
         phase.setTextColor(Ui.CYAN);
         phase.setGravity(Gravity.CENTER);
+        phase.setAccessibilityLiveRegion(android.view.View.ACCESSIBILITY_LIVE_REGION_POLITE);
         page.addView(phase, Ui.wide());
         breath.setOnPhaseChange(() -> phase.setText(BreathView.phaseLabel(breath.elapsed())));
 
