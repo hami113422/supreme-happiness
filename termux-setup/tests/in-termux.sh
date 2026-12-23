@@ -45,10 +45,11 @@ echo "ollama $* host=${OLLAMA_HOST:-}" >>"$S/calls"
 case "$1" in
   serve) touch "$S/up"; trap 'rm -f "$S/up"; exit' TERM; while :; do sleep 0.2; done ;;
   show) [ -e "$S/model" ] ;;
+  run) cat >/dev/null ;; # like the real one, waits for stdin to close
   pull) [ ! -e "$S/bad-pull" ] && touch "$S/model" ;;
 esac
 E
-  stub curl <<<'case "$*" in *11434*) [ -e "$S/up" ] ;; *) exit 0 ;; esac'
+  stub curl <<<'case "$*" in *11436*) [ -e "$S/up" ] ;; *) exit 0 ;; esac'
   stub opencode <<<'printf "[%s]" "$@" >"$S/opencode-args"; pwd >"$S/opencode-pwd"'
   stub git <<'E'
 echo "git $*" >>"$S/calls"
@@ -81,7 +82,7 @@ check "second run keeps Ubuntu" no_call "proot-distro install"
 
 setup --yes --offline
 check "offline install succeeds" [ "$RC" -eq 0 ]
-check "model server is private to the phone" has "$S/calls" "serve host=127.0.0.1:11434"
+check "model server is private to the phone" has "$S/calls" "serve host=127.0.0.1:11436"
 check "model server stopped afterwards" no_server_left
 : >"$S/calls"; setup --yes --offline
 check "model isn't downloaded twice" no_call "ollama pull"
@@ -90,9 +91,19 @@ jcode myapp -p 'say "hi" & $HOME' >/dev/null
 check "jcode passes arguments intact" has "$S/claude-args" '[myapp][-p][say "hi" & $HOME]'
 check "jcode uses the isolated Ubuntu" has "$S/calls" "login --isolated --bind $HOME/projects:/root/projects"
 check "jcode rejects path tricks" eval '! jcode ../x >/dev/null 2>&1 && ! jcode .. >/dev/null 2>&1'
-jcode-offline myapp "add a test" >/dev/null
-check "jcode-offline runs the task" has "$S/opencode-args" "[run][--standalone][--model][phone/coder][add a test]"
-check "jcode-offline works in the project" has "$S/opencode-pwd" "$HOME/projects/myapp"
+check "model is limited to fit a phone" eval 'grep -qx "PARAMETER num_ctx 8192" "$HOME/.config/phone-coding/Modelfile" && grep -qxE "PARAMETER num_thread [1-5]" "$HOME/.config/phone-coding/Modelfile"'
+: >"$S/calls"; setup --yes
+check "a later plain run keeps the model up to date" has "$S/calls" "ollama create jcode-phone"
+: >"$S/calls"; jcode-offline write a function >/dev/null
+check "jcode-offline asks the model by default" has "$S/calls" "ollama run --think=false jcode-phone -- write a function host=127.0.0.1:11436"
+: >"$S/calls"; jcode-offline --chat "hi" >/dev/null
+check "jcode-offline --chat still works" has "$S/calls" "jcode-phone -- hi"
+check "a question doesn't wait on an open pipe" eval 'sleep 6 | timeout 4 "$PREFIX/bin/jcode-offline" hi >/dev/null'
+check "asking a question doesn't start the agent" [ ! -e "$S/opencode-args" ]
+check "--agent needs a safe project name" eval '! jcode-offline --agent ../x >/dev/null 2>&1 && ! jcode-offline --agent >/dev/null 2>&1'
+jcode-offline --agent myapp "add a test" >/dev/null
+check "--agent runs the task" has "$S/opencode-args" "[run][--standalone][--model][phone/coder][add a test]"
+check "--agent works in the project" has "$S/opencode-pwd" "$HOME/projects/myapp"
 check "jcode-offline stops its server" no_server_left
 
 reset; echo rust >"$S/bad-pkg"; setup --yes
