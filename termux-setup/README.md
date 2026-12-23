@@ -20,9 +20,15 @@ It asks one question: whether to download the offline model. It ends with `ALL D
 |---|---|
 | `jcode myapp` | Claude Code in `~/projects/myapp`. The first time, it asks you to sign in with a paid Claude plan or a Console account. |
 | `jcode myapp -p "add tests"` | One Claude Code task, then exit. Anything after the project name goes to `claude`. |
-| `jcode-offline myapp` | A coding agent (OpenCode) using a model on the phone. No internet or account. |
-| `jcode-offline myapp "add tests"` | One offline task, then exit. |
-| `jcode-offline --chat` | Plain chat with the offline model. Lighter than the agent. |
+| `jcode-offline "question"` | One answer from a model on the phone. No internet or account. |
+| `jcode-offline` | Chat with that model. |
+| `jcode-offline --agent myapp "task"` | **Experimental and very slow.** The model edits files in `~/projects/myapp` itself. |
+
+### What to expect offline
+
+Use `jcode-offline` for questions and short pieces of code that you paste in yourself. On a Pixel 11 Pro with no internet, the 4B model wrote a correct function in 15 seconds.
+
+The agent is not a replacement for `jcode`. In its first version it never finished a task on that phone, because the phone read its 6,400-token instructions at only 8 to 14 tokens a second. They are now about 1,100 tokens, which should take 1.5 to 2.5 minutes to read before the first reply. That is an estimate: nobody has yet seen it finish a task on a phone. It can read and edit files but can't run commands.
 
 In Termux itself:
 
@@ -50,8 +56,8 @@ Add these to the end of the line, for example `bash ~/phone-setup.sh --offline`.
 - It refuses to run as root.
 - `jcode` starts Ubuntu without `/sdcard` or the rest of Termux's files; only `~/projects` is shared. This limits accidents. It isn't a security wall.
 - `jcode` keeps Claude Code's normal permission questions on.
-- `jcode-offline` runs in Termux itself. It asks before running a command or touching files outside the project, but not before editing files inside it.
-- The offline model server listens only on the phone (`127.0.0.1`) and stops when you exit.
+- `jcode-offline --agent` runs in Termux itself. It can't run commands, and it asks before touching files outside the project, but not before editing files inside it.
+- The offline model server listens only on the phone (`127.0.0.1`, port 11436) and stops when you exit.
 - If you already have your own `jcode` command, it is kept as a backup file.
 
 ## If something goes wrong
@@ -59,6 +65,7 @@ Add these to the end of the line, for example `bash ~/phone-setup.sh --offline`.
 The full log is `~/phone-setup.log`.
 
 - **`[Process completed (signal 9)]`:** Android killed Termux. Set Termux's battery use to Unrestricted. In Developer options, turn on "Disable child process restrictions" if your phone has it.
+- **The offline model is killed or the phone slows to a crawl:** it ran out of memory. Close other apps and other local models, or use a smaller one: `bash ~/phone-setup.sh --offline=qwen3.5:2b`.
 - **`curl` fails with a library error:** run `pkg upgrade`, then paste the line again.
 - **Package mirror errors:** run `termux-change-repo` and choose another mirror.
 
@@ -68,13 +75,10 @@ Tested on Linux (x86_64):
 
 - The script and launchers in the real Termux shell environment (the `termux/termux-docker` image), with stand-ins for package installs, Ubuntu and the model: clean run, second run, no internet, a package failing for lack of storage, a failed download, and refusing to run in the wrong place.
 - The Ubuntu and Claude Code part for real, with proot-distro 5.12: installed twice, then `jcode` started Claude Code 2.1.356 up to its sign-in message. The standard installer's download server was blocked there, so this used the script's backup, the npm registry.
-- `jcode-offline` with the real OpenCode 2.6.7 against a stand-in model server: it created a file in the project.
+- The offline part with the real Ollama 0.40.25 and OpenCode 2.6.7: the port, memory and thread limits took effect. Ollama ran a tiny dummy model, and the agent created a file using a stand-in model server.
 
-**Not tested yet, because it needs the phone:**
+Tested on a Pixel 11 Pro: the first version of this setup, `jcode` with Claude Code signed in, and offline chat with hand-tuned settings.
 
-- Anything on Android or an ARM processor, including the real Termux package installs.
-- Claude Code's standard installer, and signing in.
-- `--isolated`, the option that keeps `/sdcard` out of Ubuntu. It exists only on Termux.
-- Downloading and running the offline model: speed, memory use and quality. Expect it to be slow.
+**Not tested on the phone yet:** the offline settings as this script now writes them, and whether the agent can finish a task.
 
 To rerun the automated checks, with Docker: `termux-setup/tests/run.sh`

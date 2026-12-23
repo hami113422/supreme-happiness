@@ -12,7 +12,10 @@ MARKER="managed-by: termux-setup"
 PROJECTS="$HOME/projects"
 CONFIG_DIR="$HOME/.config/phone-coding"
 LOG="$HOME/phone-setup.log"
-OLLAMA_URL="http://127.0.0.1:11434"
+# Not Ollama's usual 11434: another local AI tool, such as a Jarvis router, may own that.
+OLLAMA_ADDR="127.0.0.1:11436"
+OLLAMA_URL="http://$OLLAMA_ADDR"
+PHONE_MODEL="jcode-phone"
 
 ESSENTIAL_PKGS=(git proot-distro)
 TOOL_PKGS=(gh python python-pip nodejs-lts make ripgrep fd jq tree zip unzip neovim tmux htop shellcheck)
@@ -354,7 +357,7 @@ ollama_up() { curl -fsS -m 3 "$OLLAMA_URL/api/version" >/dev/null 2>&1; }
 start_ollama() {
   ollama_up && return 0
   # Only this phone can reach it: it listens on 127.0.0.1.
-  export OLLAMA_HOST=127.0.0.1:11434
+  export OLLAMA_HOST="$OLLAMA_ADDR"
   nohup ollama serve >>"$LOG" 2>&1 </dev/null &
   STARTED_OLLAMA=$!
   local _
@@ -380,11 +383,16 @@ trap 'echo; echo "Interrupted. Run it again to carry on."; exit 130' INT TERM HU
 install_offline() {
   step "Offline coding model (optional)"
   if [ "$OFFLINE" = no ]; then say "  Skipped."; return 0; fi
+  # Already chosen on an earlier run: keep it up to date without asking again.
+  if [ "$OFFLINE" = ask ] && [ -s "$CONFIG_DIR/offline-model" ]; then OFFLINE=yes; fi
+  if [ -z "$MODEL" ] && [ -s "$CONFIG_DIR/offline-model" ]; then
+    MODEL="$(cat "$CONFIG_DIR/offline-model")"
+  fi
   [ -n "$MODEL" ] || MODEL="$(pick_model)"
   local size
   size="$(model_size "$MODEL")"
   if [ "$OFFLINE" = ask ]; then
-    say "  This lets you code with no internet and no Claude account."
+    say "  This answers coding questions with no internet and no Claude account."
     say "  It is much slower and much less capable than Claude."
     say "  Download: $MODEL, $size. Use Wi-Fi if your data is limited."
     if [ "$ASSUME_YES" -eq 1 ] || ! ask_yes "  Install it?"; then
@@ -414,37 +422,73 @@ install_offline() {
     ok "model $MODEL"
   fi
   mkdir -p "$CONFIG_DIR"
+  phone_modelfile >"$CONFIG_DIR/Modelfile"
+  if ! run "Fitting the model to this phone" ollama create "$PHONE_MODEL" -f "$CONFIG_DIR/Modelfile"; then
+    problem "couldn't fit the model to this phone"
+    return 1
+  fi
   printf '%s\n' "$MODEL" >"$CONFIG_DIR/offline-model"
   write_file "$CONFIG_DIR/opencode.jsonc" 644 opencode_config
   write_file "$PREFIX/bin/jcode-offline" 755 launcher_offline
 }
 
+# The same model with limits a phone can take. It shares the download, so it uses
+# no extra storage. A long context ran a 4B model out of memory on a Pixel, and
+# five threads ran far faster there than the default.
+phone_modelfile() {
+  local threads
+  threads=$(($(nproc) - 2))
+  [ "$threads" -gt 5 ] && threads=5
+  [ "$threads" -lt 1 ] && threads=1
+  printf 'FROM %s\nPARAMETER num_ctx 8192\nPARAMETER num_thread %s\n' "$MODEL" "$threads"
+}
+
+# Every token here is read slowly before the first reply, so this keeps OpenCode's
+# prompt to about a sixth of its normal size: a short system prompt, three file tools,
+# and no title request. Timeouts are off because a slow reply isn't a failed one.
 opencode_config() {
   cat <<CONFIG
 // managed-by: termux-setup
 {
   "\$schema": "https://opencode.ai/config.json",
   "model": "phone/coder",
+  "default_agent": "phone",
   "update": "disable",
   "share": "disabled",
+  "automations": false,
+  "agents": {
+    "title": { "disabled": true },
+    "phone": {
+      "mode": "primary",
+      "system": "You are a coding assistant. Work in the current folder with the tools. Read a file before you change it. Make the smallest change that does the task, then reply with one short sentence.",
+      "permissions": [
+        { "action": "*", "resource": "*", "effect": "deny" },
+        { "action": "read", "resource": "*", "effect": "allow" },
+        { "action": "edit", "resource": "*", "effect": "allow" },
+        { "action": "external_directory", "resource": "*", "effect": "ask" }
+      ]
+    }
+  },
   "providers": {
     "phone": {
       "name": "On this phone",
       "package": "@opencode/ai/providers/openai-compatible",
-      "settings": { "baseURL": "$OLLAMA_URL/v1", "apiKey": "not-needed" },
+      "settings": {
+        "baseURL": "$OLLAMA_URL/v1",
+        "apiKey": "not-needed",
+        "headerTimeout": false,
+        "chunkTimeout": false
+      },
       "models": {
         "coder": {
-          "modelID": "$MODEL",
+          "modelID": "$PHONE_MODEL",
+          "body": { "reasoning_effort": "none" },
           "capabilities": { "tools": true, "input": ["text"], "output": ["text"] },
-          "limit": { "context": 32768, "output": 8192 }
+          "limit": { "context": 8192, "output": 2048 }
         }
       }
     }
-  },
-  "permissions": [
-    { "action": "shell", "resource": "*", "effect": "ask" },
-    { "action": "external_directory", "resource": "*", "effect": "ask" }
-  ]
+  }
 }
 CONFIG
 }
@@ -453,42 +497,60 @@ launcher_offline() {
   cat <<'LAUNCHER'
 #!/data/data/com.termux/files/usr/bin/bash
 # managed-by: termux-setup
-# jcode-offline [project] [task]   Coding agent using the model on this phone.
-# jcode-offline --chat             Plain chat with the model (lighter).
+# jcode-offline ["question"]                Ask the model on this phone, or chat with it.
+# jcode-offline --agent project ["task"]    Experimental: let it edit files. Very slow.
 set -u
 config="$HOME/.config/phone-coding"
-url="http://127.0.0.1:11434"
-project="${1:-scratch}"
-[ "$#" -gt 0 ] && shift
-case "$project" in
-  -h | --help) echo "Usage: jcode-offline [project] [task]   or   jcode-offline --chat"; exit 0 ;;
-  --chat) ;;
-  [!A-Za-z0-9]* | *[!A-Za-z0-9._-]*)
-    echo "Project names can use letters, numbers, dot, dash and underscore." >&2; exit 2 ;;
+addr="127.0.0.1:11436" # only this phone can reach it
+usage() {
+  echo 'jcode-offline                          chat with the model on this phone'
+  echo 'jcode-offline "question"               one answer'
+  echo 'jcode-offline --agent project ["task"] experimental and very slow: edits files in ~/projects/project'
+}
+mode=chat
+case "${1:-}" in
+  -h | --help) usage; exit 0 ;;
+  --chat) shift ;;
+  --agent)
+    mode=agent
+    project="${2:-}"
+    case "$project" in
+      "") usage >&2; exit 2 ;;
+      [!A-Za-z0-9]* | *[!A-Za-z0-9._-]*)
+        echo "Project names can use letters, numbers, dot, dash and underscore." >&2; exit 2 ;;
+    esac
+    shift 2 ;;
+  -*) usage >&2; exit 2 ;;
 esac
-model="$(cat "$config/offline-model")" || { echo "No offline model. Run setup.sh --offline" >&2; exit 1; }
+[ -s "$config/offline-model" ] || { echo "No offline model. Run: bash ~/phone-setup.sh --offline" >&2; exit 1; }
 
 started=""
 cleanup() { [ -n "$started" ] && kill "$started" 2>/dev/null; }
 trap cleanup EXIT
-up() { curl -fsS -m 3 "$url/api/version" >/dev/null 2>&1; }
+up() { curl -fsS -m 3 "http://$addr/api/version" >/dev/null 2>&1; }
+export OLLAMA_HOST="$addr"
 if ! up; then
-  # 127.0.0.1 keeps it private to this phone.
-  OLLAMA_HOST=127.0.0.1:11434 OLLAMA_CONTEXT_LENGTH=32768 \
+  # One model and one request at a time, to stay within the phone's memory.
+  OLLAMA_NUM_PARALLEL=1 OLLAMA_MAX_LOADED_MODELS=1 \
     nohup ollama serve >"$config/ollama.log" 2>&1 </dev/null &
   started=$!
   for _ in $(seq 1 30); do up && break; sleep 1; done
   up || { echo "The model program didn't start. See $config/ollama.log" >&2; exit 1; }
 fi
 
-if [ "$project" = "--chat" ]; then
-  OLLAMA_HOST=127.0.0.1:11434 ollama run "$model" "$@"
+if [ "$mode" = chat ]; then
+  if [ "$#" -gt 0 ]; then
+    ollama run --think=false jcode-phone -- "$*"
+  else
+    ollama run --think=false jcode-phone
+  fi
   exit
 fi
 mkdir -p "$HOME/projects/$project"
 cd "$HOME/projects/$project" || exit 1
 [ -d .git ] || git init -q
 export OPENCODE_CONFIG="$config/opencode.jsonc" OPENCODE_DISABLE_MODELS_FETCH=1
+echo "Expect a few minutes before the first reply."
 if [ "$#" -gt 0 ]; then
   opencode run --standalone --model phone/coder "$*"
 else
@@ -536,7 +598,7 @@ summary() {
   say "ALL DONE."
   say "  jcode myapp           Claude Code in ~/projects/myapp (sign in the first time)"
   if [ -x "$PREFIX/bin/jcode-offline" ]; then
-    say "  jcode-offline myapp   The model on this phone, no internet needed"
+    say "  jcode-offline         Ask the model on this phone, no internet needed"
   fi
 }
 
