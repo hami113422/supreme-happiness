@@ -6,4 +6,11 @@
         <item name="android:windowShowWallpaper">false</item>
         <item name="android:colorAccent">#4FE3FF</item>
     </style>
+
+    <style name="ToolTheme" parent="android:Theme.Material.NoActionBar">
+        <item name="android:windowBackground">#000000</item>
+        <item name="android:statusBarColor">#000000</item>
+        <item name="android:navigationBarColor">#000000</item>
+        <item name="android:colorAccent">#4FE3FF</item>
+    </style>
 </resources>

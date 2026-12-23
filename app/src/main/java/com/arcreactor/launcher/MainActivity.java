@@ -48,6 +48,8 @@ public class MainActivity extends Activity {
     private static final int CYAN = Color.rgb(79, 227, 255);
 
     private ReactorView reactor;
+    private LinearLayout helperPanel;
+    private TextView routineStrip;
     private LinearLayout drawer;
     private EditText search;
     private AppAdapter adapter;
@@ -77,6 +79,10 @@ public class MainActivity extends Activity {
         root.addView(reactor, new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
 
+        helperPanel = buildHelperPanel();
+        root.addView(helperPanel, new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM));
+
         drawer = buildDrawer();
         drawer.setVisibility(View.GONE);
         root.addView(drawer, new FrameLayout.LayoutParams(
@@ -85,6 +91,7 @@ public class MainActivity extends Activity {
         root.setOnApplyWindowInsetsListener((v, insets) -> {
             android.graphics.Insets bars = insets.getInsets(WindowInsets.Type.systemBars());
             drawer.setPadding(dp(12), bars.top + dp(12), dp(12), bars.bottom + dp(8));
+            helperPanel.setPadding(dp(10), 0, dp(10), bars.bottom + dp(10));
             return insets;
         });
 
@@ -129,7 +136,7 @@ public class MainActivity extends Activity {
         Intent sticky = registerReceiver(batteryReceiver, new IntentFilter(Intent.ACTION_BATTERY_CHANGED));
         if (sticky != null) updateBattery(sticky);
         updateClock();
-        reactor.setRunning(true);
+        reactor.setRunning(drawer.getVisibility() != View.VISIBLE);
     }
 
     @Override
@@ -173,6 +180,79 @@ public class MainActivity extends Activity {
         String greet = hour < 5 ? "WORKING LATE, SIR" : hour < 12 ? "GOOD MORNING, SIR"
                 : hour < 18 ? "GOOD AFTERNOON, SIR" : "GOOD EVENING, SIR";
         reactor.setStatus("SYSTEMS ONLINE  \u2022  " + greet);
+        updateRoutineStrip();
+    }
+
+    // ---- Helper panel: routine strip + Calm / Routines / Ask Jarvis / Check-in ----
+
+    private LinearLayout buildHelperPanel() {
+        LinearLayout panel = new LinearLayout(this);
+        panel.setOrientation(LinearLayout.VERTICAL);
+
+        routineStrip = Ui.text(this, "", 15);
+        routineStrip.setGravity(Gravity.CENTER);
+        routineStrip.setPadding(dp(14), dp(10), dp(14), dp(10));
+        routineStrip.setBackground(Ui.outline(this, Color.argb(30, 79, 227, 255), Color.argb(90, 79, 227, 255), 18));
+        routineStrip.setOnClickListener(v -> stepDone());
+        routineStrip.setOnLongClickListener(v -> { open(RoutinesActivity.class); return true; });
+        LinearLayout.LayoutParams sp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        sp.leftMargin = sp.rightMargin = dp(4);
+        sp.bottomMargin = dp(10);
+        panel.addView(routineStrip, sp);
+
+        LinearLayout bar = new LinearLayout(this);
+        bar.addView(barButton("CALM", CalmActivity.class), Ui.weighted(this, 4));
+        bar.addView(barButton("ROUTINE", RoutinesActivity.class), Ui.weighted(this, 4));
+        bar.addView(barButton("JARVIS", AskJarvisActivity.class), Ui.weighted(this, 4));
+        bar.addView(barButton("CHECK-IN", CheckInActivity.class), Ui.weighted(this, 4));
+        panel.addView(bar);
+        return panel;
+    }
+
+    private TextView barButton(String label, Class<?> target) {
+        TextView b = Ui.button(this, label, v -> open(target));
+        b.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
+        b.setPadding(0, dp(14), 0, dp(14));
+        return b;
+    }
+
+    private void open(Class<?> target) {
+        startActivity(new Intent(this, target));
+    }
+
+    private void updateRoutineStrip() {
+        if (routineStrip == null) return;
+        String today = Ui.today();
+        List<Routine> all = Ui.loadRoutines(this);
+        Routine r = Routine.active(all, today, Ui.nowMinutes());
+        if (r == null) {
+            routineStrip.setText(all.isEmpty()
+                    ? "No routine yet \u2022 hold here to make one\nTap the core or swipe up for apps"
+                    : "Nothing on right now \u2022 tap the core or swipe up for apps");
+            routineStrip.setTextColor(Ui.DIM);
+            return;
+        }
+        int i = r.currentStep(today);
+        String next = i + 1 < r.steps.size() ? "\nthen: " + r.steps.get(i + 1) : "\nlast step";
+        routineStrip.setText(r.name.toUpperCase(Locale.ROOT) + " " + (i + 1) + "/" + r.steps.size()
+                + "  \u25B6  " + r.steps.get(i) + next + "   (tap when done)");
+        routineStrip.setTextColor(Ui.TEXT);
+    }
+
+    /** Tap on the strip: tick off the step shown and move to the next one. */
+    private void stepDone() {
+        String today = Ui.today();
+        List<Routine> all = Ui.loadRoutines(this);
+        Routine r = Routine.active(all, today, Ui.nowMinutes());
+        if (r == null) { open(RoutinesActivity.class); return; }
+        int i = r.currentStep(today);
+        r.markDone(i, today);
+        Ui.saveRoutines(this, all);
+        if (r.currentStep(today) < 0) {
+            Toast.makeText(this, r.name + " done. Nice work.", Toast.LENGTH_SHORT).show();
+        }
+        updateRoutineStrip();
     }
 
     private void updateBattery(Intent i) {

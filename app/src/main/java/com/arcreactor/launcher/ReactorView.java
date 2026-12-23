@@ -246,9 +246,6 @@ public class ReactorView extends View {
         boolean blink = ((int) (t * 1.5f)) % 2 == 0;
         smallText.setAlpha(blink ? 255 : 140);
         c.drawText(status, cx, y + w * 0.06f, smallText);
-        smallText.setAlpha(150);
-        smallText.setTextSize(w * 0.03f);
-        c.drawText("TAP CORE OR SWIPE UP FOR APPS", cx, h - w * 0.08f, smallText);
         smallText.setAlpha(255);
     }
 }

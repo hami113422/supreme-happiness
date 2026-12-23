@@ -57,6 +57,65 @@ public class JarvisClientTest {
         }
     }
 
+    /** One-shot fake HTTP server: answers a single request with the given status and body. */
+    private static final class FakeServer implements AutoCloseable {
+        final java.net.ServerSocket socket;
+        volatile String request = "";
+
+        FakeServer(int status, String body) throws IOException {
+            socket = new java.net.ServerSocket(0, 1, java.net.InetAddress.getByName("127.0.0.1"));
+            Thread t = new Thread(() -> {
+                try (java.net.Socket s = socket.accept()) {
+                    java.io.InputStream in = s.getInputStream();
+                    StringBuilder head = new StringBuilder();
+                    while (!head.toString().endsWith("\r\n\r\n")) head.append((char) in.read());
+                    java.util.regex.Matcher m = java.util.regex.Pattern
+                            .compile("(?i)content-length: *(\\d+)").matcher(head);
+                    int len = m.find() ? Integer.parseInt(m.group(1)) : 0;
+                    byte[] b = new byte[len];
+                    int off = 0;
+                    while (off < len) off += in.read(b, off, len - off);
+                    request = head + new String(b, "UTF-8");
+                    byte[] out = body.getBytes("UTF-8");
+                    String resp = "HTTP/1.1 " + status + " X\r\nContent-Type: application/json\r\nContent-Length: "
+                            + out.length + "\r\nConnection: close\r\n\r\n";
+                    s.getOutputStream().write(resp.getBytes("UTF-8"));
+                    s.getOutputStream().write(out);
+                    s.getOutputStream().flush();
+                } catch (IOException ignored) {
+                }
+            });
+            t.setDaemon(true);
+            t.start();
+        }
+
+        int port() { return socket.getLocalPort(); }
+
+        @Override public void close() throws IOException { socket.close(); }
+    }
+
+    @Test public void sendTalksToOpenAiCompatibleServer() throws Exception {
+        try (FakeServer server = new FakeServer(200,
+                "{\"choices\":[{\"message\":{\"role\":\"assistant\",\"content\":\"They are not upset.\"}}]}")) {
+            List<String[]> h = new ArrayList<>();
+            h.add(new String[]{"user", "They said fine."});
+            String reply = new JarvisClient("127.0.0.1:" + server.port() + "/v1/", "")
+                    .send(JarvisClient.SOCIAL_PROMPT, h);
+            assertEquals("They are not upset.", reply);
+            assertTrue(server.request.startsWith("POST /v1/chat/completions"));
+            assertTrue(server.request.contains("They said fine."));
+        }
+    }
+
+    @Test public void sendReportsServerError() throws Exception {
+        try (FakeServer server = new FakeServer(503, "{\"detail\":\"No engine available\"}")) {
+            new JarvisClient("http://127.0.0.1:" + server.port(), "").send("s", new ArrayList<>());
+            fail();
+        } catch (IOException e) {
+            assertTrue(e.getMessage(), e.getMessage().contains("No engine available"));
+        }
+    }
+
     @Test public void errorMessageForConnectionRefused() {
         String msg = JarvisClient.errorMessage(new ConnectException("refused"), "http://127.0.0.1:8000");
         assertTrue(msg.contains("http://127.0.0.1:8000"));
