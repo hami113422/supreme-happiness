@@ -144,6 +144,13 @@ public class EnergyActivity extends Activity {
         void setData(double[] avg, LocalDate today) {
             this.avg = avg;
             this.today = today;
+            StringBuilder said = new StringBuilder("Energy, last 7 days: ");
+            for (int i = 0; i < 7; i++) {
+                if (i > 0) said.append(", ");
+                said.append(today.minusDays(6 - i).getDayOfWeek().getDisplayName(TextStyle.FULL, Locale.ENGLISH));
+                said.append(Double.isNaN(avg[i]) ? " no check-in" : String.format(Locale.ROOT, " %.1f", avg[i]));
+            }
+            setContentDescription(said);
             invalidate();
         }
 

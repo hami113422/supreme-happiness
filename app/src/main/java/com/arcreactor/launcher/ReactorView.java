@@ -31,6 +31,18 @@ public class ReactorView extends View {
     private final Paint smallText = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final RectF oval = new RectF();
 
+    // Built once and reused every frame (60 times a second), so drawing doesn't churn memory or battery.
+    // Gradients are made at radius 1 around (0, 0) and placed with a matrix.
+    private final android.graphics.Matrix place = new android.graphics.Matrix();
+    private final RadialGradient haloShader = new RadialGradient(0, 0, 1,
+            new int[]{Color.argb(255, 79, 227, 255), Color.argb(0, 79, 227, 255)},
+            new float[]{0.35f, 1f}, Shader.TileMode.CLAMP);
+    private final RadialGradient coreShader = new RadialGradient(0, 0, 1,
+            new int[]{Color.WHITE, WHITE_HOT, CYAN, Color.argb(0, 79, 227, 255)},
+            new float[]{0f, 0.3f, 0.6f, 1f}, Shader.TileMode.CLAMP);
+    private BlurMaskFilter coilBlur;
+    private float coilBlurFor = -1;
+
     private boolean running;
     private long startTime = SystemClock.uptimeMillis();
 
@@ -65,6 +77,16 @@ public class ReactorView extends View {
         smallText.setTextAlign(Paint.Align.CENTER);
         smallText.setTypeface(Typeface.MONOSPACE);
         smallText.setShadowLayer(10f, 0, 0, CYAN);
+
+        // TalkBack: say what the reactor is and that double-tapping opens the apps.
+        setContentDescription("Arc reactor. Double-tap to open your apps.");
+        setFocusable(true);
+        setClickable(true);
+    }
+
+    @Override
+    public boolean performClick() {
+        return super.performClick();
     }
 
     public void setRunning(boolean run) {
@@ -102,6 +124,11 @@ public class ReactorView extends View {
         invalidate();
     }
 
+    /** HUD text is all capitals. */
+    static String hudCase(String s) {
+        return s.toUpperCase(java.util.Locale.ROOT);
+    }
+
     /** True if (x, y) is on the reactor itself. */
     public boolean hitReactor(float x, float y) {
         float cx = getWidth() / 2f, cy = reactorCenterY();
@@ -128,10 +155,11 @@ public class ReactorView extends View {
         drawBackgroundGrid(c, w, h, t);
 
         // Outer halo
-        fill.setShader(new RadialGradient(cx, cy, R * 1.6f,
-                new int[]{Color.argb((int) (70 + 50 * pulse), 79, 227, 255), Color.argb(0, 79, 227, 255)},
-                new float[]{0.35f, 1f}, Shader.TileMode.CLAMP));
+        placeShader(haloShader, cx, cy, R * 1.6f);
+        fill.setShader(haloShader);
+        fill.setAlpha((int) (70 + 50 * pulse)); // the halo's brightness pulses
         c.drawCircle(cx, cy, R * 1.6f, fill);
+        fill.setAlpha(255);
         fill.setShader(null);
 
         // Rotating outer tick ring
@@ -163,7 +191,11 @@ public class ReactorView extends View {
         glow.setStrokeCap(Paint.Cap.BUTT);
         for (int i = 0; i < 10; i++) {
             float wave = 0.5f + 0.5f * (float) Math.sin(t * 3f - i * 0.63f);
-            glow.setMaskFilter(new BlurMaskFilter(R * 0.05f, BlurMaskFilter.Blur.SOLID));
+            if (coilBlurFor != R) {
+                coilBlur = new BlurMaskFilter(R * 0.05f, BlurMaskFilter.Blur.SOLID);
+                coilBlurFor = R;
+            }
+            glow.setMaskFilter(coilBlur);
             glow.setColor(Color.argb((int) (120 + 135 * wave), 79, 227, 255));
             c.drawArc(oval, i * 36f - 90f + 3f, 30f, false, glow);
         }
@@ -190,9 +222,8 @@ public class ReactorView extends View {
 
         // Core: glowing white-blue center
         float coreR = R * (0.22f + 0.015f * pulse);
-        fill.setShader(new RadialGradient(cx, cy, coreR * 1.8f,
-                new int[]{Color.WHITE, WHITE_HOT, CYAN, Color.argb(0, 79, 227, 255)},
-                new float[]{0f, 0.3f, 0.6f, 1f}, Shader.TileMode.CLAMP));
+        placeShader(coreShader, cx, cy, coreR * 1.8f);
+        fill.setShader(coreShader);
         c.drawCircle(cx, cy, coreR * 1.8f, fill);
         fill.setShader(null);
 
@@ -204,6 +235,12 @@ public class ReactorView extends View {
         drawHud(c, w, h, cx, cy, R, t);
 
         if (running) postInvalidateOnAnimation();
+    }
+
+    private void placeShader(Shader s, float cx, float cy, float radius) {
+        place.setScale(radius, radius);
+        place.postTranslate(cx, cy);
+        s.setLocalMatrix(place);
     }
 
     private void drawArcBand(Canvas c, float cx, float cy, float r, float stroke,
@@ -236,7 +273,7 @@ public class ReactorView extends View {
         c.drawText(time, cx, cy - R * 1.45f, text);
         smallText.setTextSize(w * 0.038f);
         smallText.setAlpha(220);
-        c.drawText(date.toUpperCase(), cx, cy - R * 1.45f + w * 0.07f, smallText);
+        c.drawText(hudCase(date), cx, cy - R * 1.45f + w * 0.07f, smallText);
 
         // Battery arc around the reactor
         if (battery >= 0) {

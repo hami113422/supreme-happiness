@@ -45,6 +45,14 @@ final class Ui {
         b.setBackground(outline(c, 30));
         b.setClickable(true);
         b.setFocusable(true);
+        b.setAccessibilityDelegate(new View.AccessibilityDelegate() {
+            @Override
+            public void onInitializeAccessibilityNodeInfo(View host,
+                    android.view.accessibility.AccessibilityNodeInfo info) {
+                super.onInitializeAccessibilityNodeInfo(host, info);
+                info.setClassName(android.widget.Button.class.getName()); // TalkBack says "button"
+            }
+        });
         return b;
     }
 

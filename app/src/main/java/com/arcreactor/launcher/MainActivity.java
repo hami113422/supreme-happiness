@@ -100,7 +100,7 @@ public class MainActivity extends Activity {
             @Override public boolean onDown(MotionEvent e) { return true; }
 
             @Override public boolean onSingleTapUp(MotionEvent e) {
-                if (reactor.hitReactor(e.getX(), e.getY())) openDrawer();
+                if (reactor.hitReactor(e.getX(), e.getY())) reactor.performClick();
                 return true;
             }
 
@@ -110,8 +110,14 @@ public class MainActivity extends Activity {
             }
 
             @Override public void onLongPress(MotionEvent e) {
-                startActivity(new Intent(Settings.ACTION_HOME_SETTINGS));
+                reactor.performLongClick();
             }
+        });
+        // A finger tap and TalkBack's double-tap both arrive here, and the same for long-press.
+        reactor.setOnClickListener(v -> openDrawer());
+        reactor.setOnLongClickListener(v -> {
+            startActivity(new Intent(Settings.ACTION_HOME_SETTINGS));
+            return true;
         });
         reactor.setOnTouchListener((v, ev) -> gestures.onTouchEvent(ev));
 

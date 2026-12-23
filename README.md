@@ -27,6 +27,8 @@ Four buttons along the bottom of the home screen give you tools for hard moments
 - **SCRIPTS**: ready-made phrases to read out, show to someone in big text, or have the phone **speak**. Tap **+ New card** to add your own. Long-press a card to edit or delete it.
 - **ENERGY**: tap 1 (drained) to 5 (full). The bars show your last 7 days. The app asks at 10:00, 14:00 and 19:00. Tap a time to change it, or turn the reminders off with the switch.
 
+Everything works with **TalkBack**, Android's screen reader: buttons are announced as buttons, double-tap the reactor to open your apps (double-tap and hold to switch home apps), the breathing word is read out as it changes, and the energy chart is read out day by day.
+
 The first time you open the app, allow notifications so the warnings can reach you. If they're off, the Plan and Energy screens show a notice with a button to turn them on.
 
 | Home | Calm | Plan | Scripts | Energy |
