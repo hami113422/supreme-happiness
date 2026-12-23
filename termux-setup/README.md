@@ -24,18 +24,18 @@ It asks one question: whether to download the offline model. It ends with `ALL D
 | `jcode-offline` | Chat with that model. |
 | `jcode-offline --agent myapp "task"` | **Experimental and very slow.** The model edits files in `~/projects/myapp` itself. |
 
-### What to expect offline
-
-Use `jcode-offline` for questions and short pieces of code that you paste in yourself. On a Pixel 11 Pro with no internet, the 4B model wrote a correct function in 15 seconds.
-
-The agent is not a replacement for `jcode`. In its first version it never finished a task on that phone, because the phone read its 6,400-token instructions at only 8 to 14 tokens a second. They are now about 1,100 tokens, which should take 1.5 to 2.5 minutes to read before the first reply. That is an estimate: nobody has yet seen it finish a task on a phone. It can read and edit files but can't run commands.
-
 In Termux itself:
 
 - **Tools:** git, GitHub CLI, Python, Node.js, make, neovim, tmux, ripgrep, fd, jq, htop, shellcheck
 - **Compilers:** C/C++, Rust, Go, Java 21
 
 Claude Code doesn't list Termux as a supported system, so it runs in an Ubuntu environment inside Termux. An Ubuntu you already have under the name `ubuntu` is reused, not replaced.
+
+### What to expect offline
+
+Use `jcode-offline` for questions and short pieces of code that you paste in yourself. On a Pixel 11 Pro with no internet, the 4B model wrote a correct function in 15 seconds.
+
+The agent is not a replacement for `jcode`. In its first version it never finished a task on that phone, because the phone read its 6,400-token instructions at only 8 to 14 tokens a second. They are now about 1,100 tokens, which should take 1.5 to 2.5 minutes to read before the first reply. That is an estimate: nobody has yet seen it finish a task on a phone. It can read and edit files but can't run commands.
 
 ## Options
 
