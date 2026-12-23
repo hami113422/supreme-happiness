@@ -33,9 +33,9 @@ Claude Code doesn't list Termux as a supported system, so it runs in an Ubuntu e
 
 ### What to expect offline
 
-Use `jcode-offline` for questions and short pieces of code that you paste in yourself. On a Pixel 11 Pro with no internet, the 4B model wrote a correct function in 15 seconds.
+Use `jcode-offline` for questions and short pieces of code that you paste in yourself. Speed varies a lot. On a Pixel 11 Pro with the 4B model, two questions took 51 seconds (including loading the model) and 2 minutes 45 seconds. Both answers were correct.
 
-The agent is not a replacement for `jcode`. In its first version it never finished a task on that phone, because the phone read its 6,400-token instructions at only 8 to 14 tokens a second. They are now about 1,100 tokens, which should take 1.5 to 2.5 minutes to read before the first reply. That is an estimate: nobody has yet seen it finish a task on a phone. It can read and edit files but can't run commands.
+The agent is not a replacement for `jcode`. On the same phone it took 3 minutes 12 seconds to create a one-line `hello.py`, which was correct. That is the only task it has finished on a phone, so expect bigger ones to take much longer or fail. It can read and edit files but can't run commands.
 
 ## Options
 
@@ -77,8 +77,12 @@ Tested on Linux (x86_64):
 - The Ubuntu and Claude Code part for real, with proot-distro 5.12: installed twice, then `jcode` started Claude Code 2.1.356 up to its sign-in message. The standard installer's download server was blocked there, so this used the script's backup, the npm registry.
 - The offline part with the real Ollama 0.40.25 and OpenCode 2.6.7: the port, memory and thread limits took effect. Ollama ran a tiny dummy model, and the agent created a file using a stand-in model server.
 
-Tested on a Pixel 11 Pro: the first version of this setup, `jcode` with Claude Code signed in, and offline chat with hand-tuned settings.
+Tested on a Pixel 11 Pro:
 
-**Not tested on the phone yet:** the offline settings as this script now writes them, and whether the agent can finish a task.
+- `jcode`, with Claude Code signed in.
+- The offline settings this script writes: two questions and one small agent task, with the times above. At least 3.8 GB of memory stayed available during the agent task. The phone was online for these.
+- Offline chat with internet and the PC link blocked, using an earlier hand-tuned version of the settings. It answered correctly in 15 seconds.
+
+**Not tested on the phone yet:** the current offline settings with the internet off, and any larger agent task.
 
 To rerun the automated checks, with Docker: `termux-setup/tests/run.sh`

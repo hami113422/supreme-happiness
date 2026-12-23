@@ -540,7 +540,8 @@ fi
 
 if [ "$mode" = chat ]; then
   if [ "$#" -gt 0 ]; then
-    ollama run --think=false jcode-phone -- "$*"
+    # Ollama waits for stdin to close, which would hang when it's an open pipe.
+    ollama run --think=false jcode-phone -- "$*" </dev/null
   else
     ollama run --think=false jcode-phone
   fi

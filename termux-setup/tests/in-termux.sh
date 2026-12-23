@@ -45,6 +45,7 @@ echo "ollama $* host=${OLLAMA_HOST:-}" >>"$S/calls"
 case "$1" in
   serve) touch "$S/up"; trap 'rm -f "$S/up"; exit' TERM; while :; do sleep 0.2; done ;;
   show) [ -e "$S/model" ] ;;
+  run) cat >/dev/null ;; # like the real one, waits for stdin to close
   pull) [ ! -e "$S/bad-pull" ] && touch "$S/model" ;;
 esac
 E
@@ -97,6 +98,7 @@ check "a later plain run keeps the model up to date" has "$S/calls" "ollama crea
 check "jcode-offline asks the model by default" has "$S/calls" "ollama run --think=false jcode-phone -- write a function host=127.0.0.1:11436"
 : >"$S/calls"; jcode-offline --chat "hi" >/dev/null
 check "jcode-offline --chat still works" has "$S/calls" "jcode-phone -- hi"
+check "a question doesn't wait on an open pipe" eval 'sleep 6 | timeout 4 "$PREFIX/bin/jcode-offline" hi >/dev/null'
 check "asking a question doesn't start the agent" [ ! -e "$S/opencode-args" ]
 check "--agent needs a safe project name" eval '! jcode-offline --agent ../x >/dev/null 2>&1 && ! jcode-offline --agent >/dev/null 2>&1'
 jcode-offline --agent myapp "add a test" >/dev/null
