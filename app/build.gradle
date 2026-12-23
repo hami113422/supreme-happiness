@@ -27,3 +27,9 @@ android {
         targetCompatibility JavaVersion.VERSION_17
     }
 }
+
+dependencies {
+    // JVM unit tests only; nothing here ships in the app.
+    testImplementation "junit:junit:4.13.2"
+    testImplementation "org.json:json:20231013"
+}
